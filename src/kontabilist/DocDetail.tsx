@@ -239,7 +239,7 @@ export function DocDetailDialog({
                       <tr key={l.id} className="border-t border-line">
                         <td className="px-3 py-2">{l.description}</td>
                         <td className="px-2 text-right">
-                          {l.quantity} {l.unit}
+                          {formatDecimal(l.quantity, 0, false)} {l.unit}
                         </td>
                         <td className="px-2 text-right">{formatEUR(l.unit_price)}</td>
                         <td className="px-2 text-right">{l.discount_pct ? `${l.discount_pct}%` : ''}</td>
@@ -534,7 +534,7 @@ function PrintInvoice({ d, client }: { d: Detail; client: Client }) {
               <tr key={l.id} className="border-b border-black/20">
                 <td className="py-1.5">{i + 1}</td>
                 <td>{l.description}</td>
-                <td className="text-right">{l.quantity}</td>
+                <td className="text-right">{formatDecimal(l.quantity, 0, false)}</td>
                 <td>{l.unit}</td>
                 <td className="text-right">{l.unit_price.toFixed(2)}</td>
                 <td className="text-right">{l.discount_pct ? l.discount_pct : ''}</td>
