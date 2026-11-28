@@ -1,5 +1,6 @@
 export * from './Button'
 export * from './Input'
+export * from './DecimalInput'
 export * from './Select'
 export * from './Card'
 export * from './Badge'

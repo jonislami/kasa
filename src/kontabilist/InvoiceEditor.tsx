@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Plus, Trash2, UserPlus } from 'lucide-react'
-import { Button, Dialog, Input, Select, Tabs } from '@/components/ui'
+import { Button, Dialog, Input, Select, Tabs, DecimalInput } from '@/components/ui'
 import { kosovoDateISO } from '@/lib/clock'
 import { formatEUR } from '@/lib/money'
 import type { VatCode } from '@/lib/vat'
@@ -31,10 +31,6 @@ const VAT_OPTIONS: { value: VatCode; label: string }[] = [
   { value: 'A', label: 'E liruar' },
 ]
 const emptyLine = (code: VatCode = 'E'): DocLine => ({ description: '', unit: 'Copë', quantity: 1, unit_price: 0, discount_pct: 0, vat_code: code })
-const num = (s: string) => {
-  const v = Number(s.replace(',', '.'))
-  return Number.isFinite(v) ? v : 0
-}
 const addDays = (iso: string, days: number) => {
   const d = new Date(iso + 'T12:00:00')
   d.setDate(d.getDate() + days)
@@ -141,12 +137,11 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
 
   const setLine = (i: number, patch: Partial<DocLine>) => setF({ ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
   const amountField = (k: 'net_e' | 'vat_e' | 'net_d' | 'vat_d' | 'amt_c' | 'amt_a', label: string, vatOf?: { key: 'vat_e' | 'vat_d'; rate: number }) => (
-    <Input
+    <DecimalInput
       label={label}
-      inputMode="decimal"
-      value={f[k] ? String(f[k]) : ''}
-      onChange={(e) => {
-        const v = num(e.target.value)
+      decimals={2}
+      value={f[k]}
+      onValue={(v) => {
         setF({ ...f, [k]: v, ...(vatOf ? { [vatOf.key]: Math.round(v * vatOf.rate * 100) / 100 } : {}) })
       }}
     />
@@ -356,13 +351,13 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
                         </select>
                       </td>
                       <td className="px-1">
-                        <input inputMode="decimal" className="h-10 w-full rounded-lg border border-field px-2 text-right" value={l.quantity || ''} onChange={(e) => setLine(i, { quantity: num(e.target.value) })} />
+                        <DecimalInput bare className="h-10 w-full rounded-lg border border-field px-2 text-right" value={l.quantity} onValue={(v) => setLine(i, { quantity: v })} />
                       </td>
                       <td className="px-1">
-                        <input inputMode="decimal" className="h-10 w-full rounded-lg border border-field px-2 text-right" value={l.unit_price || ''} onChange={(e) => setLine(i, { unit_price: num(e.target.value) })} />
+                        <DecimalInput bare className="h-10 w-full rounded-lg border border-field px-2 text-right" decimals={2} value={l.unit_price} onValue={(v) => setLine(i, { unit_price: v })} />
                       </td>
                       <td className="px-1">
-                        <input inputMode="decimal" className="h-10 w-full rounded-lg border border-field px-2 text-right" value={l.discount_pct || ''} onChange={(e) => setLine(i, { discount_pct: Math.min(100, num(e.target.value)) })} />
+                        <DecimalInput bare className="h-10 w-full rounded-lg border border-field px-2 text-right" allowNegative={false} value={l.discount_pct} onValue={(v) => setLine(i, { discount_pct: Math.min(100, v) })} />
                       </td>
                       <td className="px-1">
                         <select className="h-10 w-full rounded-lg border border-field bg-white px-2" value={f.export ? 'C' : l.vat_code} disabled={Boolean(f.export)} onChange={(e) => setLine(i, { vat_code: e.target.value as VatCode })}>

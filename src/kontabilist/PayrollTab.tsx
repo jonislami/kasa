@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarMinus, CheckCircle2, ChevronLeft, ChevronRight, FileSpreadsheet, Landmark, Plus, Printer, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th } from '@/components/ui'
+import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th, DecimalInput } from '@/components/ui'
+import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -284,15 +285,15 @@ function PayrollMonthView({ client }: { client: Client }) {
 }
 
 function NumCell({ value, onSave }: { value: number; onSave: (v: number) => void }) {
-  const [v, setV] = useState(value ? String(value) : '')
-  useEffect(() => setV(value ? String(value) : ''), [value])
+  const [v, setV] = useState(formatDecimal(value))
+  useEffect(() => setV(formatDecimal(value)), [value])
   return (
     <input
       inputMode="decimal"
       value={v}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => {
-        const x = Number(v.replace(',', '.')) || 0
+        const x = parseDecimal(v) || 0
         if (x !== value) onSave(x)
       }}
       className="h-9 w-20 rounded-lg border border-field px-2 text-right"
@@ -517,10 +518,10 @@ function EmployeeDialog({ clientId, value, onClose, onSaved }: { clientId: strin
         <Input label="Data e largimit" type="date" value={f.end_date ?? ''} onChange={(e) => setF({ ...f, end_date: e.target.value || null })} />
         <Select label="Kontrata" value={f.contract ?? 'indefinite'} onChange={(e) => setF({ ...f, contract: e.target.value as Contract })} options={(Object.keys(CONTRACT_LABELS) as Contract[]).map((c) => ({ value: c, label: CONTRACT_LABELS[c] }))} />
         <Select label="Punëdhënësi" value={f.primary_job === false ? 'secondary' : 'primary'} onChange={(e) => setF({ ...f, primary_job: e.target.value === 'primary' })} options={[{ value: 'primary', label: 'Parësor (0 / 8 / 10%)' }, { value: 'secondary', label: 'Dytësor (10%)' }]} />
-        <Input label="Paga bruto mujore (€)" inputMode="decimal" value={f.gross_salary ? String(f.gross_salary) : ''} onChange={(e) => setF({ ...f, gross_salary: Number(e.target.value.replace(',', '.')) || 0 })} />
+        <DecimalInput label="Paga bruto mujore (€)" value={f.gross_salary} decimals={2} onValue={(v) => setF({ ...f, gross_salary: v })} />
         <div className="grid grid-cols-2 gap-2">
-          <Input label="Trusti punëtori %" inputMode="decimal" value={String(f.emp_pension_pct ?? 5)} onChange={(e) => setF({ ...f, emp_pension_pct: Number(e.target.value.replace(',', '.')) || 0 })} />
-          <Input label="Trusti punëdhënësi %" inputMode="decimal" value={String(f.er_pension_pct ?? 5)} onChange={(e) => setF({ ...f, er_pension_pct: Number(e.target.value.replace(',', '.')) || 0 })} />
+          <DecimalInput label="Trusti punëtori %" blankZero={false} value={f.emp_pension_pct ?? 5} onValue={(v) => setF({ ...f, emp_pension_pct: v })} />
+          <DecimalInput label="Trusti punëdhënësi %" blankZero={false} value={f.er_pension_pct ?? 5} onValue={(v) => setF({ ...f, er_pension_pct: v })} />
         </div>
         <Input label="IBAN (për pagën)" value={f.iban ?? ''} onChange={(e) => setF({ ...f, iban: e.target.value.toUpperCase() })} />
         <Input label="Email" type="email" value={f.email ?? ''} onChange={set('email')} />
@@ -573,7 +574,7 @@ function LeaveDialog({ employee, onClose, onSaved }: { employee: Employee | null
     return c
   }
   const save = useMutation({
-    mutationFn: () => saveLeave({ employee_id: employee!.id, kind: f.kind, from_date: f.from_date, to_date: f.to_date, days: Number(f.days.replace(',', '.')) || 0, note: f.note || null }),
+    mutationFn: () => saveLeave({ employee_id: employee!.id, kind: f.kind, from_date: f.from_date, to_date: f.to_date, days: parseDecimal(f.days) || 0, note: f.note || null }),
     onSuccess: () => {
       onSaved()
       onClose()

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileSignature } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select } from '@/components/ui'
+import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -102,7 +103,7 @@ export function ContractDialog({ value, onClose }: { value: { clientId: string; 
     setF({
       start_date: c?.start_date ?? kosovoDateISO().slice(0, 8) + '01',
       end_date: c?.end_date ?? '',
-      monthly_fee: c ? String(c.monthly_fee) : '',
+      monthly_fee: c ? formatDecimal(c.monthly_fee, 2) : '',
       vat_rate: c?.vat_rate ?? 0,
       services: c?.services ?? 'Kontabiliteti mujor, deklarimi i TVSH-së dhe i pagave',
       billing_day: c?.billing_day ?? 1,
@@ -121,7 +122,7 @@ export function ContractDialog({ value, onClose }: { value: { clientId: string; 
         client_id: value!.clientId,
         start_date: f.start_date,
         end_date: f.end_date || null,
-        monthly_fee: Number(f.monthly_fee.replace(',', '.')) || 0,
+        monthly_fee: parseDecimal(f.monthly_fee) || 0,
         vat_rate: f.vat_rate,
         services: f.services,
         billing_day: f.billing_day,

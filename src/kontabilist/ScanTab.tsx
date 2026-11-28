@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Camera, CheckCircle2, ExternalLink, FileText, Loader2, RefreshCw, RotateCw, ScanLine, Sparkles, Trash2, Upload } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Input, Select } from '@/components/ui'
+import { Badge, Button, Card, Dialog, EmptyState, Input, Select, DecimalInput } from '@/components/ui'
 import { formatKosovoDateTime, kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -11,7 +11,6 @@ import { DuplicateInvoice, fetchPartners, openDocFile, PURCHASE_CATEGORIES, SALE
 import { confirmScan, deleteScan, fetchScans, markReview, readScan, SCAN_KINDS, SCAN_STATUS, setScanKind, uploadScan, type Scan, type ScanKind, type ScanStatus } from './scan'
 
 const n2 = (v: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
-const num = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.')) || 0
 const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100
 
 type Filter = 'todo' | 'all' | ScanStatus
@@ -411,12 +410,11 @@ function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Clien
   const supplierOptions = (partners.data ?? []).filter((p) => p.active && p.role !== (sale ? 'supplier' : 'customer'))
   const party = sale ? 'Blerësi' : 'Furnitori'
   const amount = (k: 'net_e' | 'vat_e' | 'net_d' | 'vat_d' | 'amt_c' | 'amt_a', label: string, rate?: { key: 'vat_e' | 'vat_d'; r: number }) => (
-    <Input
+    <DecimalInput
       label={label}
-      inputMode="decimal"
-      value={f[k] ? String(f[k]) : ''}
-      onChange={(e) => {
-        const v = num(e.target.value)
+      decimals={2}
+      value={f[k]}
+      onValue={(v) => {
         setF({ ...f, [k]: v, ...(rate ? { [rate.key]: r2(v * rate.r) } : {}) })
       }}
     />

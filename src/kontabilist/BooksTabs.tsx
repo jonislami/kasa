@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock, LockOpen, Pencil, Plus, Printer, Search, Trash2 } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th } from '@/components/ui'
+import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th, DecimalInput } from '@/components/ui'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -323,10 +323,10 @@ function EntryDialog({ client, value, onClose, onSaved }: { client: Client; valu
                 <input className="h-10 w-full rounded-lg border border-field px-2" value={l.memo ?? ''} onChange={(x) => set(i, { memo: x.target.value })} />
               </td>
               <td className="w-[130px] pr-1 align-top">
-                <input inputMode="decimal" className="h-10 w-full rounded-lg border border-field px-2 text-right" value={l.debit || ''} onChange={(x) => set(i, { debit: Number(x.target.value.replace(',', '.')) || 0, credit: 0 })} />
+                <DecimalInput bare className="h-10 w-full rounded-lg border border-field px-2 text-right" decimals={2} value={l.debit} onValue={(v) => set(i, { debit: v, credit: 0 })} />
               </td>
               <td className="w-[130px] pr-1 align-top">
-                <input inputMode="decimal" className="h-10 w-full rounded-lg border border-field px-2 text-right" value={l.credit || ''} onChange={(x) => set(i, { credit: Number(x.target.value.replace(',', '.')) || 0, debit: 0 })} />
+                <DecimalInput bare className="h-10 w-full rounded-lg border border-field px-2 text-right" decimals={2} value={l.credit} onValue={(v) => set(i, { credit: v, debit: 0 })} />
               </td>
               <td className="align-top">
                 <button type="button" aria-label="Hiq" onClick={() => setE({ ...e, lines: e.lines.filter((_, j) => j !== i) })} className="inline-flex h-10 w-9 items-center justify-center text-muted hover:text-warn-700">
@@ -797,9 +797,9 @@ export function AssetsTab({ client }: { client: Client }) {
               options={(Object.keys(ASSET_CATEGORIES) as AssetCategory[]).map((c) => ({ value: c, label: `${ASSET_CATEGORIES[c].label} (${ASSET_CATEGORIES[c].rate}%)` }))}
             />
             <Input label="Data e blerjes" type="date" value={edit.acquired_on ?? ''} onChange={(e) => setEdit({ ...edit, acquired_on: e.target.value })} />
-            <Input label="Vlera blerëse pa TVSH (€)" inputMode="decimal" value={edit.cost ? String(edit.cost) : ''} onChange={(e) => setEdit({ ...edit, cost: Number(e.target.value.replace(',', '.')) || 0 })} />
-            <Input label="Norma vjetore (%)" inputMode="decimal" value={edit.rate_pct ? String(edit.rate_pct) : ''} onChange={(e) => setEdit({ ...edit, rate_pct: Number(e.target.value.replace(',', '.')) || 0 })} />
-            <Input label="Vlera e mbetur (€)" inputMode="decimal" value={edit.salvage ? String(edit.salvage) : ''} onChange={(e) => setEdit({ ...edit, salvage: Number(e.target.value.replace(',', '.')) || 0 })} />
+            <DecimalInput label="Vlera blerëse pa TVSH (€)" value={edit.cost} decimals={2} onValue={(v) => setEdit({ ...edit, cost: v })} />
+            <DecimalInput label="Norma vjetore (%)" value={edit.rate_pct} onValue={(v) => setEdit({ ...edit, rate_pct: v })} />
+            <DecimalInput label="Vlera e mbetur (€)" value={edit.salvage} decimals={2} onValue={(v) => setEdit({ ...edit, salvage: v })} />
             <Input label="Shitur / nxjerrë nga përdorimi" type="date" value={edit.disposed_on ?? ''} onChange={(e) => setEdit({ ...edit, disposed_on: e.target.value || null })} />
             <div className="sm:col-span-2">
               <Input label="Shënim" value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} />
