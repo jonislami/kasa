@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, CheckCircle2, FileUp, Landmark, Pencil, Plus, Trash2, Wand2 } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th } from '@/components/ui'
+import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th, DecimalInput } from '@/components/ui'
+import { parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO, monthLabel } from './dates'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -340,7 +341,7 @@ function AccountDialog({ clientId, value, onClose, onSaved }: { clientId: string
             <Input label="IBAN" value={f.iban ?? ''} onChange={(e) => setF({ ...f, iban: e.target.value.toUpperCase() })} />
           </>
         )}
-        <Input label="Gjendja fillestare (€)" inputMode="decimal" value={f.opening_balance ? String(f.opening_balance) : ''} onChange={(e) => setF({ ...f, opening_balance: Number(e.target.value.replace(',', '.')) || 0 })} />
+        <DecimalInput label="Gjendja fillestare (€)" value={f.opening_balance} decimals={2} onValue={(v) => setF({ ...f, opening_balance: v })} />
         <Input label="Më datën" type="date" value={f.opening_date ?? ''} onChange={(e) => setF({ ...f, opening_date: e.target.value })} />
       </div>
       {(save.error || remove.error) && <p className="mt-3 text-sm text-warn-700">{((save.error ?? remove.error) as Error).message}</p>}
@@ -356,7 +357,7 @@ function MoveDialog({ mode, account, accounts, clientId, onClose, onSaved }: { m
   }, [mode, account.id, accounts])
   const save = useMutation({
     mutationFn: () => {
-      const amt = Math.abs(Number(f.amount.replace(',', '.')))
+      const amt = Math.abs(parseDecimal(f.amount))
       return saveTransaction({
         account_id: account.id,
         to_account_id: mode === 'transfer' ? f.to : undefined,
@@ -641,8 +642,8 @@ function LoansCard({ clientId, accounts, onChanged }: { clientId: string; accoun
             <div className="sm:col-span-2">
               <Input label="Banka / huadhënësi" value={edit.lender ?? ''} onChange={(e) => setEdit({ ...edit, lender: e.target.value })} />
             </div>
-            <Input label="Shuma (€)" inputMode="decimal" value={edit.principal ? String(edit.principal) : ''} onChange={(e) => setEdit({ ...edit, principal: Number(e.target.value.replace(',', '.')) || 0 })} />
-            <Input label="Interesi vjetor (%)" inputMode="decimal" value={edit.rate_pct ? String(edit.rate_pct) : ''} onChange={(e) => setEdit({ ...edit, rate_pct: Number(e.target.value.replace(',', '.')) || 0 })} />
+            <DecimalInput label="Shuma (€)" value={edit.principal} decimals={2} onValue={(v) => setEdit({ ...edit, principal: v })} />
+            <DecimalInput label="Interesi vjetor (%)" value={edit.rate_pct} onValue={(v) => setEdit({ ...edit, rate_pct: v })} />
             <Input label="Muaj" inputMode="numeric" value={String(edit.months ?? '')} onChange={(e) => setEdit({ ...edit, months: Number(e.target.value) || 0 })} />
             <Input label="Data" type="date" value={edit.start_date ?? ''} onChange={(e) => setEdit({ ...edit, start_date: e.target.value })} />
             <div className="sm:col-span-2">

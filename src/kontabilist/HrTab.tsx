@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarCheck, ChevronLeft, ChevronRight, FileSignature, FileSpreadsheet, FileText, History, Plus, Printer, Trash2, Upload, UserPlus } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Input, Select } from '@/components/ui'
+import { Badge, Button, Card, Dialog, EmptyState, Input, Select, DecimalInput } from '@/components/ui'
+import { parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -149,7 +150,7 @@ function EmployeeDialog({ client, value, onClose }: { client: Client; value: Par
   })
   if (!value) return null
   const s = (k: keyof Employee) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
-  const n = (k: keyof Employee) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value === '' ? null : Number(e.target.value.replace(',', '.')) })
+  const n = (k: keyof Employee) => (v: number, empty: boolean) => setF({ ...f, [k]: empty ? null : v })
   const Section = ({ title }: { title: string }) => <div className="mt-2 border-b border-line pb-1 text-sm font-semibold text-muted sm:col-span-2 lg:col-span-3">{title}</div>
   return (
     <Dialog
@@ -191,7 +192,7 @@ function EmployeeDialog({ client, value, onClose }: { client: Client; value: Par
         <Input label="Nr. i kontratës" value={f.contract_no ?? ''} onChange={s('contract_no')} />
         <Input label="Data e fillimit" type="date" value={f.start_date ?? ''} onChange={s('start_date')} />
         <Input label="Data e përfundimit" type="date" value={f.end_date ?? ''} min={f.start_date} onChange={(e) => setF({ ...f, end_date: e.target.value || null })} />
-        <Input label="Puna provuese (muaj, 0–6)" inputMode="numeric" value={f.probation_months ?? ''} onChange={n('probation_months')} />
+        <DecimalInput label="Puna provuese (muaj, 0–6)" allowNegative={false} blankZero={false} value={f.probation_months} onValue={n('probation_months')} />
         <div className="sm:col-span-2 lg:col-span-2">
           <Input label="Vendi i punës (adresa)" value={f.workplace ?? ''} onChange={s('workplace')} placeholder={client.address ?? ''} />
         </div>
@@ -205,21 +206,21 @@ function EmployeeDialog({ client, value, onClose }: { client: Client; value: Par
 
         <Section title="Orari i punës" />
         <Select label="Ditë pune në javë" value={String(f.work_days ?? 5)} onChange={(e) => setF({ ...f, work_days: Number(e.target.value) as 5 | 6 })} options={[{ value: '5', label: '5 ditë (e hënë – e premte)' }, { value: '6', label: '6 ditë (e hënë – e shtunë)' }]} />
-        <Input label="Orë pune në javë" inputMode="decimal" value={f.weekly_hours ?? ''} onChange={n('weekly_hours')} />
+        <DecimalInput label="Orë pune në javë" blankZero={false} value={f.weekly_hours} onValue={n('weekly_hours')} />
         <div className="grid grid-cols-2 gap-2">
           <Input label="Nga ora" type="time" value={f.schedule_from ?? ''} onChange={s('schedule_from')} />
           <Input label="Deri" type="time" value={f.schedule_to ?? ''} onChange={s('schedule_to')} />
         </div>
 
         <Section title="Paga" />
-        <Input label="Paga bruto mujore (€)" inputMode="decimal" value={f.gross_salary ? String(f.gross_salary) : ''} onChange={n('gross_salary')} />
+        <DecimalInput label="Paga bruto mujore (€)" decimals={2} value={f.gross_salary} onValue={n('gross_salary')} />
         <Input label="Banka" value={f.bank_name ?? ''} onChange={s('bank_name')} />
         <Input label="IBAN / xhirollogaria" value={f.iban ?? ''} onChange={s('iban')} />
 
         <Section title="Pushimi vjetor" />
-        <Input label="Ditë pushim vjetor (bosh = 20 / 24 sipas ligjit)" inputMode="decimal" value={f.annual_leave_days ?? ''} onChange={n('annual_leave_days')} />
-        <Input label="Ditë shtesë (nëna me fëmijë deri 3 vjeç, prind vetushqyes, aftësi e kufizuar: 2)" inputMode="decimal" value={f.extra_leave_days || ''} onChange={n('extra_leave_days')} />
-        <Input label="Ditë të bartura nga viti i kaluar" inputMode="decimal" value={f.carried_leave_days || ''} onChange={n('carried_leave_days')} />
+        <DecimalInput label="Ditë pushim vjetor (bosh = 20 / 24 sipas ligjit)" blankZero={false} value={f.annual_leave_days} onValue={n('annual_leave_days')} />
+        <DecimalInput label="Ditë shtesë (nëna me fëmijë deri 3 vjeç, prind vetushqyes, aftësi e kufizuar: 2)" value={f.extra_leave_days} onValue={n('extra_leave_days')} />
+        <DecimalInput label="Ditë të bartura nga viti i kaluar" value={f.carried_leave_days} onValue={n('carried_leave_days')} />
 
         <div className="sm:col-span-2 lg:col-span-3">
           <Input label="Shënim" value={f.note ?? ''} onChange={s('note')} />
@@ -623,7 +624,7 @@ function LeaveDialog({ client, list, value, year, onClose, onSaved }: { client: 
 
   const save = useMutation({
     mutationFn: async () => {
-      const l = { employee_id: f.employee_id, kind: f.kind, from_date: f.from_date, to_date: f.to_date, days: Number(f.days.replace(',', '.')), note: f.note.trim() || null, decision_no: f.decision_no.trim() || null, decision_date: f.decision_date || null }
+      const l = { employee_id: f.employee_id, kind: f.kind, from_date: f.from_date, to_date: f.to_date, days: parseDecimal(f.days), note: f.note.trim() || null, decision_no: f.decision_no.trim() || null, decision_date: f.decision_date || null }
       const id = await saveLeaveFull(l)
       return { ...l, id } as Leave
     },
@@ -648,7 +649,7 @@ function LeaveDialog({ client, list, value, year, onClose, onSaved }: { client: 
             <Button variant="secondary" onClick={onClose}>
               Anulo
             </Button>
-            <Button loading={save.isPending} disabled={!f.employee_id || !(Number(f.days.replace(',', '.')) > 0) || f.to_date < f.from_date} onClick={() => save.mutate()}>
+            <Button loading={save.isPending} disabled={!f.employee_id || !(parseDecimal(f.days) > 0) || f.to_date < f.from_date} onClick={() => save.mutate()}>
               Ruaj
             </Button>
           </div>
@@ -668,7 +669,7 @@ function LeaveDialog({ client, list, value, year, onClose, onSaved }: { client: 
         <div className="self-end pb-2 text-sm text-muted">
           {f.kind === 'annual' && ent && (
             <>
-              Të mbetura: <b className={cn(ent.remaining - Number(f.days.replace(',', '.')) < 0 && 'text-warn-700')}>{days(ent.remaining)}</b> → {days(ent.remaining - (Number(f.days.replace(',', '.')) || 0))} ditë
+              Të mbetura: <b className={cn(ent.remaining - parseDecimal(f.days) < 0 && 'text-warn-700')}>{days(ent.remaining)}</b> → {days(ent.remaining - (parseDecimal(f.days) || 0))} ditë
             </>
           )}
         </div>

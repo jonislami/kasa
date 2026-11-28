@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ChevronLeft, ChevronRight, Download, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Button, Card } from '@/components/ui'
+import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { cn } from '@/lib/cn'
 import { addMonths, monthName, monthStart } from '@/features/accounting/api'
 import { fetchDocs, type Client } from './api'
@@ -364,8 +365,8 @@ function WrForm({ client, month }: { client: Client; month: string }) {
 }
 
 function NumInput({ value, onSave, className, placeholder }: { value: number | null; onSave: (v: number | null) => void; className: string; placeholder?: string }) {
-  const [v, setV] = useState(value == null ? '' : String(value))
-  useEffect(() => setV(value == null ? '' : String(value)), [value])
+  const [v, setV] = useState(value == null ? '' : formatDecimal(value, 0, false))
+  useEffect(() => setV(value == null ? '' : formatDecimal(value, 0, false)), [value])
   return (
     <input
       inputMode="decimal"
@@ -373,9 +374,8 @@ function NumInput({ value, onSave, className, placeholder }: { value: number | n
       placeholder={placeholder}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => {
-        const t = v.trim().replace(',', '.')
-        const x = t === '' ? null : Number(t)
-        if (x != null && !Number.isFinite(x)) return setV(value == null ? '' : String(value))
+        const x = v.trim() === '' ? null : parseDecimal(v)
+        if (x != null && !Number.isFinite(x)) return setV(value == null ? '' : formatDecimal(value, 0, false))
         if (x !== value) onSave(x == null ? null : Math.round(x * 100) / 100)
       }}
       className={className}

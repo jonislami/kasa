@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useBusiness } from '@/app/AuthProvider'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, StatCard, Table, Tabs, Td, Th } from '@/components/ui'
+import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { cn } from '@/lib/cn'
 import { formatKosovoDateTime, kosovoDateISO } from '@/lib/clock'
 import { formatEUR, formatInvoiceNo } from '@/lib/money'
@@ -644,11 +645,11 @@ function ExpenseDialog({ value, onClose, onSaved }: { value: ExpenseInput | null
     // A different expense was opened: load it into the form.
     setSeed(value)
     setForm(value)
-    setAmount(value && value.total ? value.total.toFixed(2) : '')
+    setAmount(value && value.total ? formatDecimal(value.total, 2) : '')
   }
   const save = useMutation({
     mutationFn: async () => {
-      const total = Number(amount.replace(',', '.'))
+      const total = parseDecimal(amount)
       if (!form) return
       if (!form.expense_date) throw new Error('Zgjidh datën')
       if (!Number.isFinite(total) || total <= 0) throw new Error('Shkruaj shumën')
@@ -658,7 +659,7 @@ function ExpenseDialog({ value, onClose, onSaved }: { value: ExpenseInput | null
   })
   if (!value || !form) return null
   const set = <K extends keyof ExpenseInput>(k: K, v: ExpenseInput[K]) => setForm((f) => (f ? { ...f, [k]: v } : f))
-  const total = Number(amount.replace(',', '.'))
+  const total = parseDecimal(amount)
   const rate = form.vat_code === 'E' ? 0.18 : form.vat_code === 'D' ? 0.08 : 0
   const vat = Number.isFinite(total) && total > 0 ? total - total / (1 + rate) : 0
 
@@ -692,7 +693,7 @@ function ExpenseDialog({ value, onClose, onSaved }: { value: ExpenseInput | null
       >
         <Input label="Data" type="date" value={form.expense_date} onChange={(e) => set('expense_date', e.target.value)} />
         <Select label="Kategoria" value={form.category} onChange={(e) => set('category', e.target.value as ExpenseCategory)} options={CATEGORY_OPTIONS} />
-        <Input label="Shuma (me TVSH)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ''))} hint={vat > 0 ? `Prej saj TVSH ${formatEUR(vat)}` : undefined} />
+        <Input label="Shuma (me TVSH)" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ''))} hint={vat > 0 ? `Prej saj TVSH ${formatEUR(vat)}` : undefined} />
         <Select label="TVSH" value={form.vat_code} onChange={(e) => set('vat_code', e.target.value as VatCode)} options={VAT_OPTIONS} />
         <Input label="Furnitori" value={form.vendor ?? ''} onChange={(e) => set('vendor', e.target.value)} placeholder="p.sh. KESCO" />
         <Input label="Nr. i faturës / dokumentit" value={form.doc_no ?? ''} onChange={(e) => set('doc_no', e.target.value)} />

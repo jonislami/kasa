@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ChevronLeft, ChevronRight, FileSpreadsheet, Printer, Save } from 'lucide-react'
-import { Badge, Button, Card, Dialog, Input } from '@/components/ui'
+import { Badge, Button, Card, Dialog, Input, DecimalInput } from '@/components/ui'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -84,15 +84,13 @@ export function VatFormTab({ client }: { client: Client }) {
         <div className="hidden text-right text-sm text-muted md:block" title="Nga dokumentet e muajit">
           {computed ? n2(computed) : '—'}
         </div>
-        <input
-          inputMode="decimal"
+        <DecimalInput
+          bare
           disabled={filed}
           placeholder="+ rregullim"
-          value={manual[l.box] ? String(manual[l.box]) : ''}
-          onChange={(e) => {
-            const v = Number(e.target.value.replace(',', '.'))
-            setManual({ ...manual, [l.box]: Number.isFinite(v) ? v : 0 })
-          }}
+          decimals={2}
+          value={manual[l.box]}
+          onValue={(v) => setManual({ ...manual, [l.box]: v })}
           className="hidden h-9 rounded-lg border border-field px-2 text-right text-sm disabled:bg-bg md:block"
         />
         <div className="text-right font-semibold tabular-nums">
@@ -202,14 +200,14 @@ export function VatFormTab({ client }: { client: Client }) {
                 <span className="mr-1.5 font-semibold text-muted">[68]</span>Teprica e TVSH-së e bartur nga muaji i kaluar
                 {d.prev_status && <span className="ml-2 text-xs text-muted">(nga deklarata e muajit të kaluar: {n2(d.carry_prev)})</span>}
               </span>
-              <input inputMode="decimal" disabled={filed} value={carry ? String(carry) : ''} placeholder="0,00" onChange={(e) => setCarry(Number(e.target.value.replace(',', '.')) || 0)} className="h-9 w-[150px] rounded-lg border border-field px-2 text-right disabled:bg-bg" />
+              <DecimalInput bare disabled={filed} decimals={2} value={carry} placeholder="0,00" onValue={(v) => setCarry(v)} className="h-9 w-[150px] rounded-lg border border-field px-2 text-right disabled:bg-bg" />
             </div>
             <Row box="69" label="Balanca kreditore e mbetur ((67+68)−30) > 0" value={boxes['69']} />
             <div className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line py-2">
               <span className="text-[14px]">
                 <span className="mr-1.5 font-semibold text-muted">[70]</span>Kërkesa për rimbursim
               </span>
-              <input inputMode="decimal" disabled={filed || boxes['69'] <= 0} value={refund ? String(refund) : ''} placeholder="0,00" onChange={(e) => setRefund(Number(e.target.value.replace(',', '.')) || 0)} className="h-9 w-[150px] rounded-lg border border-field px-2 text-right disabled:bg-bg" />
+              <DecimalInput bare disabled={filed || boxes['69'] <= 0} decimals={2} value={refund} placeholder="0,00" onValue={(v) => setRefund(v)} className="h-9 w-[150px] rounded-lg border border-field px-2 text-right disabled:bg-bg" />
             </div>
             <Row box="71" label="Kreditimi i TVSH-së për muajin pasues (69−70)" value={boxes['71']} />
             <div className={cn('mt-2 flex justify-between rounded-ctl px-3 py-3 text-[17px] font-bold', boxes['72'] > 0 ? 'bg-warn-100 text-warn-700' : 'bg-brand-100 text-brand-600')}>

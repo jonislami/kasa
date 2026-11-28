@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRightLeft, FilePlus2, Paperclip, Pencil, Printer, Trash2, Upload, Wallet } from 'lucide-react'
 import { Badge, Button, Dialog, Input, Select } from '@/components/ui'
+import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { formatKosovoDateTime, kosovoDateISO } from '@/lib/clock'
 import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
@@ -82,7 +83,7 @@ export function DocDetailDialog({
     mutationFn: () =>
       savePayment({
         doc_id: d!.id,
-        amount: Number(pay!.amount.replace(',', '.')),
+        amount: parseDecimal(pay!.amount),
         pay_date: pay!.date,
         method: pay!.method,
         account_id: pay!.account || null,
@@ -272,7 +273,7 @@ export function DocDetailDialog({
                   {canPay && !pay && (
                     <Button size="sm" variant="secondary" onClick={() => {
                         const acc = accList.find((a) => a.kind === 'bank') ?? accList[0]
-                        setPay({ amount: String(Math.abs(open)), date: kosovoDateISO(), method: acc?.kind ?? 'bank', account: acc?.id ?? '', reference: '' })
+                        setPay({ amount: formatDecimal(Math.abs(open), 2), date: kosovoDateISO(), method: acc?.kind ?? 'bank', account: acc?.id ?? '', reference: '' })
                       }}>
                       <Wallet className="h-4 w-4" /> Regjistro pagesë
                     </Button>

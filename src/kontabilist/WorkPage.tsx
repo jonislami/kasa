@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, CheckCircle2, ChevronLeft, ChevronRight, Circle, CircleDot, FileSpreadsheet, FileText, Mail, MessageCircle, Plus, Printer, Receipt, Repeat, Trash2 } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select } from '@/components/ui'
+import { parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -667,7 +668,7 @@ function NewInvoiceDialog({ open, onClose, onSaved }: { open: boolean; onClose: 
     if (open) setF({ client_id: '', issue_date: kosovoDateISO(), due_date: addDays(kosovoDateISO(), 15), description: '', total: '', vat_rate: 0 })
   }, [open])
   const save = useMutation({
-    mutationFn: () => saveOfficeInvoice({ client_id: f.client_id, issue_date: f.issue_date, due_date: f.due_date || null, description: f.description, total: Number(f.total.replace(',', '.')) || 0, vat_rate: f.vat_rate }),
+    mutationFn: () => saveOfficeInvoice({ client_id: f.client_id, issue_date: f.issue_date, due_date: f.due_date || null, description: f.description, total: parseDecimal(f.total) || 0, vat_rate: f.vat_rate }),
     onSuccess: () => {
       onSaved()
       onClose()
@@ -714,7 +715,7 @@ function PaymentDialog({ inv, onClose, onSaved }: { inv: OfficeInvoice | null; o
     if (inv) setF({ amount: String(Math.round((inv.total - inv.paid) * 100) / 100), pay_date: kosovoDateISO(), method: 'bank' })
   }, [inv])
   const save = useMutation({
-    mutationFn: () => addOfficePayment({ invoice_id: inv!.id, amount: Number(f.amount.replace(',', '.')) || undefined, pay_date: f.pay_date, method: f.method }),
+    mutationFn: () => addOfficePayment({ invoice_id: inv!.id, amount: parseDecimal(f.amount) || undefined, pay_date: f.pay_date, method: f.method }),
     onSuccess: () => {
       onSaved()
       onClose()

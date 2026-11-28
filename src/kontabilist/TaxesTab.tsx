@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Badge, Button, Card, Dialog, Input, Select } from '@/components/ui'
+import { parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -104,11 +105,7 @@ export function TaxesTab({ client, onGo }: { client: Client; onGo: (tab: string)
                       {x.label} <span className="font-normal text-muted">· {x.code}</span>
                     </span>
                   </span>
-                  {x.code === 'RB' ? (
-                    <button type="button" className="text-sm font-semibold text-brand-600 hover:underline" onClick={() => onGo('rb')}>
-                      Përgatit
-                    </button>
-                  ) : x.code === 'LB/LSH' ? (
+                  {x.code === 'LB/LSH' ? (
                     <button type="button" className="text-sm font-semibold text-brand-600 hover:underline" onClick={() => onGo('librat_atk')}>
                       Librat
                     </button>
@@ -287,7 +284,7 @@ function FilingDialog({ clientId, value, onClose, onSaved }: { clientId: string;
       saveFiling(clientId, {
         kind: value!.kind,
         period: value!.period,
-        amount: Number(f.amount.replace(',', '.')) || 0,
+        amount: parseDecimal(f.amount) || 0,
         status: f.paid ? 'paid' : 'filed',
         filed_at: f.filed_at,
         paid_at: f.paid ? f.paid_at : null,

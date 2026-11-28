@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight, Boxes, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, FileSpreadsheet, PackagePlus, Plus, Search, Trash2, Undo2, Upload, Warehouse as WarehouseIcon } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Input, Select } from '@/components/ui'
+import { Badge, Button, Card, Dialog, EmptyState, Input, Select, DecimalInput } from '@/components/ui'
+import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -83,7 +84,7 @@ export function InventoryTab({ client, kasaLinked }: { client: Client; kasaLinke
 
 const useWarehouses = (clientId: string) => useQuery({ queryKey: ['client', clientId, 'warehouses'], queryFn: () => fetchWarehouses(clientId) })
 const useItems = (clientId: string) => useQuery({ queryKey: ['client', clientId, 'items'], queryFn: () => fetchItems(clientId) })
-const num = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.')) || 0
+const num = parseDecimal
 
 // ---------------------------------------------------------------------------
 // Items and stock
@@ -277,9 +278,9 @@ function ItemDialog({ clientId, value, onClose, onSaved }: { clientId: string; v
           options={[...unitOptions(), ...(f.unit && !unitOptions().includes(f.unit) ? [f.unit] : [])].map((u) => ({ value: u, label: u }))}
         />
         <Select label="TVSH" value={f.vat_code ?? 'E'} onChange={(e) => setF({ ...f, vat_code: e.target.value as VatCode })} options={[{ value: 'E', label: 'E – 18%' }, { value: 'D', label: 'D – 8%' }, { value: 'C', label: 'C – 0%' }, { value: 'A', label: 'A – e liruar' }]} />
-        <Input label="Çmimi i blerjes pa TVSH (€)" inputMode="decimal" value={f.purchase_price ? String(f.purchase_price) : ''} onChange={(e) => setF({ ...f, purchase_price: num(e.target.value) })} />
-        <Input label="Çmimi i shitjes me TVSH (€)" inputMode="decimal" value={f.sale_price ? String(f.sale_price) : ''} onChange={(e) => setF({ ...f, sale_price: num(e.target.value) })} />
-        <Input label="Stoku minimal" inputMode="decimal" value={f.min_stock ? String(f.min_stock) : ''} onChange={(e) => setF({ ...f, min_stock: num(e.target.value) })} />
+        <DecimalInput label="Çmimi i blerjes pa TVSH (€)" value={f.purchase_price} decimals={2} onValue={(v) => setF({ ...f, purchase_price: v })} />
+        <DecimalInput label="Çmimi i shitjes me TVSH (€)" value={f.sale_price} decimals={2} onValue={(v) => setF({ ...f, sale_price: v })} />
+        <DecimalInput label="Stoku minimal" value={f.min_stock} onValue={(v) => setF({ ...f, min_stock: v })} />
         <Select
           label="Kategoria sipas ATK-së"
           value={f.category ?? ''}
@@ -309,7 +310,7 @@ function ItemDialog({ clientId, value, onClose, onSaved }: { clientId: string; v
 function MoveDialog({ clientId, item, warehouses, onClose, onSaved }: { clientId: string; item: Item | null; warehouses: { id: string; name: string; active: boolean }[]; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ kind: 'in' as 'opening' | 'in' | 'out' | 'adjust', qty: '', unit_cost: '', warehouse_id: '', move_date: kosovoDateISO(), note: '' })
   useEffect(() => {
-    if (item) setF({ kind: item.stock === 0 && !item.last_move ? 'opening' : 'in', qty: '', unit_cost: item.purchase_price ? String(item.purchase_price) : '', warehouse_id: '', move_date: kosovoDateISO(), note: '' })
+    if (item) setF({ kind: item.stock === 0 && !item.last_move ? 'opening' : 'in', qty: '', unit_cost: formatDecimal(item.purchase_price, 2), warehouse_id: '', move_date: kosovoDateISO(), note: '' })
   }, [item])
   const save = useMutation({
     mutationFn: () => addMove({ client_id: clientId, item_id: item!.id, kind: f.kind, qty: num(f.qty), unit_cost: f.unit_cost ? num(f.unit_cost) : null, warehouse_id: f.warehouse_id || null, move_date: f.move_date, note: f.note }),
@@ -956,8 +957,8 @@ function StocktakeDialog({ id, client, onClose }: { id: string | null; client: C
 }
 
 function CountInput({ value, onSave }: { value: number | null; onSave: (v: number | null) => void }) {
-  const [v, setV] = useState(value == null ? '' : String(value))
-  useEffect(() => setV(value == null ? '' : String(value)), [value])
+  const [v, setV] = useState(value == null ? '' : formatDecimal(value, 0, false))
+  useEffect(() => setV(value == null ? '' : formatDecimal(value, 0, false)), [value])
   return (
     <input
       inputMode="decimal"
