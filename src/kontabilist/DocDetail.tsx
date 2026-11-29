@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRightLeft, FilePlus2, Paperclip, Pencil, Printer, Trash2, Upload, Wallet } from 'lucide-react'
 import { Badge, Button, Dialog, Input, Select } from '@/components/ui'
@@ -7,6 +6,9 @@ import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { formatKosovoDateTime, kosovoDateISO } from '@/lib/clock'
 import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
+import { A4Preview } from './A4Preview'
+import { useBrand } from './brand'
+import { InvoiceA4 } from './InvoiceA4'
 import {
   categoryLabel,
   convertProforma,
@@ -59,21 +61,14 @@ export function DocDetailDialog({
   const accounts = useQuery({ queryKey: ['client', client.id, 'accounts'], queryFn: () => fetchAccounts(client.id), enabled: Boolean(docId) })
   const accList = (accounts.data ?? []).filter((a) => a.active)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [printing, setPrinting] = useState(false)
+  const [preview, setPreview] = useState(false)
+  const brand = useBrand(client.id)
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setPay(null)
     setConfirmDelete(false)
   }, [docId])
-  useEffect(() => {
-    if (!printing) return
-    const t = setTimeout(() => {
-      window.print()
-      setPrinting(false)
-    }, 80)
-    return () => clearTimeout(t)
-  }, [printing])
 
   const refresh = () => {
     void doc.refetch()
@@ -199,7 +194,7 @@ export function DocDetailDialog({
                 <Button variant="secondary" onClick={() => onEdit(toInput(d))}>
                   <Pencil className="h-4 w-4" /> Ndrysho
                 </Button>
-                <Button onClick={() => setPrinting(true)}>
+                <Button onClick={() => setPreview(true)}>
                   <Printer className="h-4 w-4" /> Printo / PDF
                 </Button>
               </div>
@@ -427,7 +422,11 @@ export function DocDetailDialog({
         {remove.error && <p className="mt-3 text-sm text-warn-700">{(remove.error as Error).message}</p>}
       </Dialog>
 
-      {printing && d && createPortal(<PrintInvoice d={d} client={client} />, document.body)}
+      {d && (
+        <A4Preview open={preview} onClose={() => setPreview(false)} title={`${d.kind === 'purchase' ? 'Fatura e blerjes' : d.kind === 'proforma' ? 'Proforma' : 'Fatura'} ${d.doc_no ?? ''}`} subtitle="Kështu del në PDF dhe në letër (A4).">
+          <InvoiceA4 d={d} client={client} brand={brand.data} />
+        </A4Preview>
+      )}
     </>
   )
 }
@@ -472,112 +471,5 @@ function Totals({ d }: { d: Detail }) {
         <span className="tabular-nums">{formatEUR(d.total)}</span>
       </div>
     </>
-  )
-}
-
-/** A4 invoice for printing / "Save as PDF" (the client is the seller on a sale, the buyer on a purchase). */
-function PrintInvoice({ d, client }: { d: Detail; client: Client }) {
-  const sale = d.kind !== 'purchase'
-  const title = d.kind === 'proforma' ? 'FATURË PROFORMË' : d.doc_type === 'credit_note' ? 'FATURË KREDITORE' : d.doc_type === 'debit_note' ? 'FATURË DEBITORE' : 'FATURË'
-  const me = (
-    <div>
-      <div className="font-bold">{client.name}</div>
-      {client.legal_form && <div>{client.legal_form}</div>}
-      {(client.address || client.city) && <div>{[client.address, client.city].filter(Boolean).join(', ')}</div>}
-      {client.nui && <div>NUI: {client.nui}</div>}
-      {client.fiscal_number && <div>Nr. fiskal: {client.fiscal_number}</div>}
-      {client.vat_number && <div>Nr. TVSH: {client.vat_number}</div>}
-      {[client.phone, client.email].filter(Boolean).length > 0 && <div>{[client.phone, client.email].filter(Boolean).join(' · ')}</div>}
-    </div>
-  )
-  const them = (
-    <div>
-      <div className="font-bold">{d.partner_name ?? '—'}</div>
-      {d.partner_address && <div>{d.partner_address}</div>}
-      {d.partner_nui && <div>NUI: {d.partner_nui}</div>}
-      {d.partner_vat && <div>Nr. TVSH: {d.partner_vat}</div>}
-    </div>
-  )
-  return (
-    <div className="print-root print-a4 hidden bg-white text-[12px] leading-snug text-black">
-      <div className="flex items-start justify-between gap-6">
-        <div className="max-w-[60%]">{sale ? me : them}</div>
-        <div className="text-right">
-          <div className="text-[20px] font-semibold tracking-[-0.015em]">{title}</div>
-          <div className="text-[14px] font-semibold">Nr. {d.doc_no}</div>
-          <div>Data: {formatDay(d.doc_date)}</div>
-          {d.due_date && <div>Afati i pagesës: {formatDay(d.due_date)}</div>}
-          {d.ref_doc && <div>Për faturën: {d.ref_doc.doc_no} ({formatDay(d.ref_doc.doc_date)})</div>}
-        </div>
-      </div>
-      <div className="mt-5 rounded border border-black/40 p-3">
-        <div className="mb-1 text-[10px] uppercase tracking-wide text-black/60">{sale ? 'Blerësi' : 'Shitësi'}</div>
-        {sale ? them : me}
-      </div>
-
-      {d.lines.length > 0 ? (
-        <table className="mt-5 w-full border-collapse">
-          <thead>
-            <tr className="border-b-2 border-black text-left">
-              <th className="py-1.5">#</th>
-              <th>Përshkrimi</th>
-              <th className="text-right">Sasia</th>
-              <th>Njësia</th>
-              <th className="text-right">Çmimi pa TVSH</th>
-              <th className="text-right">Zbr. %</th>
-              <th className="text-center">TVSH</th>
-              <th className="text-right">Vlera pa TVSH</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.lines.map((l, i) => (
-              <tr key={l.id} className="border-b border-black/20">
-                <td className="py-1.5">{i + 1}</td>
-                <td>{l.description}</td>
-                <td className="text-right">{formatDecimal(l.quantity, 0, false)}</td>
-                <td>{l.unit}</td>
-                <td className="text-right">{l.unit_price.toFixed(2)}</td>
-                <td className="text-right">{l.discount_pct ? l.discount_pct : ''}</td>
-                <td className="text-center">{{ E: '18%', D: '8%', C: '0%', A: 'lir.' }[l.vat_code]}</td>
-                <td className="text-right">{formatEUR(l.net)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        d.description && <p className="mt-5">{d.description}</p>
-      )}
-
-      <div className="mt-4 flex justify-end">
-        <div className="w-[300px]">
-          <Totals d={d} />
-          {d.kind !== 'proforma' && d.paid > 0 && (
-            <>
-              <div className="flex justify-between py-0.5">
-                <span>Paguar</span>
-                <span>{formatEUR(d.paid)}</span>
-              </div>
-              <div className="flex justify-between py-0.5 font-semibold">
-                <span>Për t'u paguar</span>
-                <span>{formatEUR(d.open)}</span>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {d.export && <p className="mt-3">Eksport – i liruar nga TVSH-ja (norma 0%).</p>}
-      {d.note && <p className="mt-3">{d.note}</p>}
-      {sale && (client.iban || client.bank_name) && (
-        <p className="mt-3">
-          Pagesa në llogarinë: {client.bank_name && `${client.bank_name} · `}
-          {client.iban}
-        </p>
-      )}
-      <div className="mt-14 grid grid-cols-2 gap-16 text-center">
-        <div className="border-t border-black pt-1">{sale ? 'Lëshoi' : 'Pranoi'}</div>
-        <div className="border-t border-black pt-1">{sale ? 'Pranoi' : 'Lëshoi'}</div>
-      </div>
-    </div>
   )
 }

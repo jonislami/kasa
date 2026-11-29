@@ -10,6 +10,8 @@ import { addMonths, formatDay, monthName, monthStart } from '@/features/accounti
 import type { Client } from './api'
 import { addDay, ATT, entitlement, fetchAttendance, fetchHistory, fullName, HISTORY_LABELS, holidays, isWorkingDay, nextDecisionNo, saveLeaveFull, setAttendance, workingDays, type AttStatus } from './hr'
 import { EmploymentContract, LeaveDecision, LeaveReport, LeaveReportAll, PrintPortal } from './hrDocs'
+import { A4Preview } from './A4Preview'
+import { useBrand } from './brand'
 import { CONTRACT_LABELS, deleteLeave, fetchEmployees, LEAVE_LABELS, saveEmployee, type Contract, type Employee, type Leave, type LeaveKind } from './payroll'
 import { downloadSheets } from './xls'
 import { EmployeeImportDialog } from './EmployeeImport'
@@ -460,9 +462,12 @@ function LeavesView({ client, year, setYear, list, loading }: { client: Client; 
   const qc = useQueryClient()
   const [add, setAdd] = useState<{ employee_id?: string } | null>(null)
   const [print, setPrint] = useState<PrintDoc | null>(null)
-  // the annual-leave decision on the office's own Word form; the other kinds keep the printed decision
+  // the decision opens in the preview (with the business's stamp and signature) to print or save as PDF;
+  // the annual-leave decision can also be downloaded on the office's own Word form
   const decision = useMutation({ mutationFn: (p: { e: Employee; leave: Leave }) => downloadLeaveDecision(client, p.e, p.leave) })
-  const openDecision = (e: Employee, leave: Leave) => (leave.kind === 'annual' ? decision.mutate({ e, leave }) : setPrint({ kind: 'decision', e, leave }))
+  const [shown, setShown] = useState<{ e: Employee; leave: Leave } | null>(null)
+  const brand = useBrand(client.id)
+  const openDecision = (e: Employee, leave: Leave) => setShown({ e, leave })
   const active = list.filter((e) => e.active || e.leaves.length)
   const del = useMutation({ mutationFn: deleteLeave, onSuccess: () => void qc.invalidateQueries({ queryKey: ['client', client.id] }) })
 
@@ -568,7 +573,7 @@ function LeavesView({ client, year, setYear, list, loading }: { client: Client; 
                           </td>
                           <td colSpan={4} className="px-5 text-right">
                             <div className="flex justify-end gap-1">
-                              <Button size="sm" variant="ghost" loading={decision.isPending && decision.variables?.leave.id === l.id} onClick={() => openDecision(e, l)} title={l.kind === 'annual' ? 'Shkarko aktvendimin (Word)' : 'Printo vendimin'}>
+                              <Button size="sm" variant="ghost" loading={decision.isPending && decision.variables?.leave.id === l.id} onClick={() => openDecision(e, l)} title="Vendimi: pamja, PDF, printimi">
                                 <Printer className="h-4 w-4" /> Vendimi
                               </Button>
                               <button type="button" aria-label="Fshi" onClick={() => confirm('Ta fshij këtë pushim?') && del.mutate(l.id)} className="inline-flex h-9 w-9 items-center justify-center rounded-ctl text-muted hover:bg-warn-100 hover:text-warn-700">
@@ -592,10 +597,27 @@ function LeavesView({ client, year, setYear, list, loading }: { client: Client; 
 
       <LeaveDialog client={client} list={active} value={add} year={year} onClose={() => setAdd(null)} onSaved={(e, leave) => { setAdd(null); if (leave.kind !== 'other') openDecision(e, leave) }} />
       {decision.error && <p className="text-sm text-warn-700">{(decision.error as Error).message}</p>}
+      {shown && (
+        <A4Preview
+          open
+          onClose={() => setShown(null)}
+          title={`Vendimi – ${shown.e.first_name} ${shown.e.last_name}`}
+          subtitle="Kështu del në PDF dhe në letër (A4), me vulën dhe nënshkrimin e biznesit."
+          actions={
+            shown.leave.kind === 'annual' && (
+              <Button variant="secondary" loading={decision.isPending} onClick={() => decision.mutate(shown)}>
+                Formulari i zyrës (Word)
+              </Button>
+            )
+          }
+        >
+          <LeaveDecision client={client} e={shown.e} leave={shown.leave} brand={brand.data} ent={entitlement(shown.e, Number(shown.leave.from_date.slice(0, 4)), shown.e.leaves.some((l) => l.id === shown.leave.id) ? shown.e.leaves : [...shown.e.leaves, shown.leave])} />
+        </A4Preview>
+      )}
       {print && (
         <PrintPortal onDone={() => setPrint(null)}>
           {print.kind === 'decision' ? (
-            <LeaveDecision client={client} e={print.e} leave={print.leave} ent={entitlement(print.e, Number(print.leave.from_date.slice(0, 4)), print.e.leaves.some((l) => l.id === print.leave.id) ? print.e.leaves : [...print.e.leaves, print.leave])} />
+            <LeaveDecision client={client} e={print.e} leave={print.leave} brand={brand.data} ent={entitlement(print.e, Number(print.leave.from_date.slice(0, 4)), print.e.leaves.some((l) => l.id === print.leave.id) ? print.e.leaves : [...print.e.leaves, print.leave])} />
           ) : print.kind === 'report' ? (
             <LeaveReport client={client} e={print.e} year={year} />
           ) : (
