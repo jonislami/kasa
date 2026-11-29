@@ -701,7 +701,7 @@ function LeaveDialog({ client, list, value, year, onClose, onSaved }: { client: 
           <Input label="Shënim" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </div>
         <label className="flex items-center gap-2 text-[15px] sm:col-span-2">
-          <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={f.printNow} onChange={(e) => setF({ ...f, printNow: e.target.checked })} /> Vendimi pas ruajtjes (pushimi vjetor: aktvendimi në Word)
+          <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={f.printNow} onChange={(e) => setF({ ...f, printNow: e.target.checked })} /> Hap vendimin pas ruajtjes (pamja, PDF, printimi)
         </label>
         {f.kind === 'annual' && auto > 0 && auto < 10 && (
           <p className="text-xs text-muted sm:col-span-2">Punëtori duhet të marrë së paku 10 ditë të njëpasnjëshme pushim vjetor gjatë vitit (pjesa tjetër mund të ndahet).</p>
