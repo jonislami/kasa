@@ -37,13 +37,15 @@ function partnerOf(d: DocDetail): Party {
 }
 
 /** Stamp over the signature, as on paper: the signature on the line, the stamp half over it. */
-export function StampSignature({ brand, height = 24 }: { brand?: Brand | null; height?: number }) {
-  if (!brand?.signature && !brand?.stamp) return <div style={{ height: `${height}mm` }} />
+export function StampSignature({ brand, height = 30, className = '' }: { brand?: Brand | null; height?: number; className?: string }) {
+  if (!brand?.signature && !brand?.stamp) return <div className={className} style={{ height: `${height}mm` }} />
   return (
-    <div className="relative" style={{ height: `${height}mm` }}>
-      {brand.signature && <img src={brand.signature} alt="Nënshkrimi" className="absolute bottom-0 left-0 max-w-[55mm] object-contain object-left-bottom" style={{ height: `${height * 0.62}mm` }} />}
+    <div className={`relative ${className}`} style={{ height: `${height}mm`, minWidth: `${height * 2.1}mm` }}>
+      {brand.signature && (
+        <img src={brand.signature} alt="Nënshkrimi" className="absolute bottom-0 left-0 object-contain object-left-bottom" style={{ height: `${height * 0.6}mm`, maxWidth: `${height * 2}mm` }} />
+      )}
       {brand.stamp && (
-        <img src={brand.stamp} alt="Vula" className="absolute bottom-[1mm] left-[24mm] object-contain opacity-90 mix-blend-multiply" style={{ height: `${height}mm`, width: `${height}mm` }} />
+        <img src={brand.stamp} alt="Vula" className="absolute bottom-[1mm] object-contain mix-blend-multiply" style={{ left: `${height * 0.95}mm`, height: `${height}mm`, width: `${height}mm` }} />
       )}
     </div>
   )
@@ -79,10 +81,10 @@ export function InvoiceA4({ d, client, brand }: { d: DocDetail; client: Client; 
 
   return (
     <div className="text-[9.5pt] leading-[1.45] text-[#101828]" style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>
-      {/* issuer and title */}
+      {/* issuer top left; title, number and dates top right */}
       <div className="flex items-start justify-between gap-[8mm]">
         <div className="flex min-w-0 items-start gap-[4mm]">
-          {logo && <img src={logo} alt="" className="max-h-[22mm] max-w-[42mm] shrink-0 object-contain" />}
+          {logo && <img src={logo} alt="" className="max-h-[24mm] max-w-[44mm] shrink-0 object-contain" />}
           <div className="min-w-0">
             <div className="text-[13pt] font-bold leading-tight tracking-[-0.01em]">{issuer.name}</div>
             {issuer.lines.map((l) => (
@@ -92,46 +94,43 @@ export function InvoiceA4({ d, client, brand }: { d: DocDetail; client: Client; 
             ))}
           </div>
         </div>
-        <div className="shrink-0 text-right">
-          <div className="text-[22pt] font-bold uppercase leading-none tracking-[0.02em] text-brand-600">{title}</div>
-          <div className="mt-[2mm] text-[11pt] font-semibold tabular-nums">Nr. {d.doc_no}</div>
+        <div className="w-[62mm] shrink-0">
+          <div className="text-right text-[22pt] font-bold uppercase leading-none tracking-[0.02em] text-brand-600">{title}</div>
+          <dl className="mt-[3mm] grid grid-cols-[auto_1fr] gap-x-[4mm] gap-y-[1mm] text-[9pt]">
+            <dt className="text-[#5F6B7A]">Nr. i faturës</dt>
+            <dd className="text-right text-[11pt] font-bold tabular-nums">{d.doc_no}</dd>
+            <dt className="text-[#5F6B7A]">Data e lëshimit</dt>
+            <dd className="text-right font-semibold tabular-nums">{formatDay(d.doc_date)}</dd>
+            <dt className="text-[#5F6B7A]">Afati i pagesës</dt>
+            <dd className="text-right font-semibold tabular-nums">{d.due_date ? formatDay(d.due_date) : 'Me pranim'}</dd>
+            {d.kind !== 'proforma' && d.payment !== 'due' && (
+              <>
+                <dt className="text-[#5F6B7A]">Mënyra e pagesës</dt>
+                <dd className="text-right">{PAYMENT[d.payment]}</dd>
+              </>
+            )}
+            {d.ref_doc && (
+              <>
+                <dt className="text-[#5F6B7A]">Për faturën</dt>
+                <dd className="text-right tabular-nums">
+                  {d.ref_doc.doc_no} · {formatDay(d.ref_doc.doc_date)}
+                </dd>
+              </>
+            )}
+          </dl>
         </div>
       </div>
       <div className="mt-[5mm] h-[0.7mm] bg-brand-600" />
 
-      {/* customer and dates */}
-      <div className="mt-[6mm] grid grid-cols-[1.25fr_1fr] gap-[8mm]">
-        <div className="rounded-[2mm] bg-[#F4F6F9] px-[4mm] py-[3mm]">
-          <Label>{sale ? 'Klienti' : 'Blerësi'}</Label>
-          <div className="text-[11pt] font-semibold">{customer.name}</div>
-          {customer.lines.map((l) => (
-            <div key={l} className="text-[9pt] text-[#475467]">
-              {l}
-            </div>
-          ))}
-        </div>
-        <dl className="grid grid-cols-[auto_1fr] content-start gap-x-[4mm] gap-y-[1.5mm] py-[1mm]">
-          <dt className="text-[#5F6B7A]">Nr. i faturës</dt>
-          <dd className="text-right font-semibold tabular-nums">{d.doc_no}</dd>
-          <dt className="text-[#5F6B7A]">Data e lëshimit</dt>
-          <dd className="text-right tabular-nums">{formatDay(d.doc_date)}</dd>
-          <dt className="text-[#5F6B7A]">Afati i pagesës</dt>
-          <dd className="text-right font-semibold tabular-nums">{d.due_date ? formatDay(d.due_date) : 'Me pranim'}</dd>
-          {d.kind !== 'proforma' && d.payment !== 'due' && (
-            <>
-              <dt className="text-[#5F6B7A]">Mënyra e pagesës</dt>
-              <dd className="text-right">{PAYMENT[d.payment]}</dd>
-            </>
-          )}
-          {d.ref_doc && (
-            <>
-              <dt className="text-[#5F6B7A]">Për faturën</dt>
-              <dd className="text-right tabular-nums">
-                {d.ref_doc.doc_no} · {formatDay(d.ref_doc.doc_date)}
-              </dd>
-            </>
-          )}
-        </dl>
+      {/* the customer, below */}
+      <div className="mt-[5mm] w-[105mm] rounded-[2mm] bg-[#F4F6F9] px-[4mm] py-[3mm]">
+        <Label>{sale ? 'Klienti' : 'Blerësi'}</Label>
+        <div className="text-[11pt] font-semibold">{customer.name}</div>
+        {customer.lines.map((l) => (
+          <div key={l} className="text-[9pt] text-[#475467]">
+            {l}
+          </div>
+        ))}
       </div>
 
       {/* items */}
@@ -241,17 +240,17 @@ export function InvoiceA4({ d, client, brand }: { d: DocDetail; client: Client; 
       </div>
 
       {/* signatures: the issuer's stamp and signature come from the business profile */}
-      <div className="mt-[14mm] grid grid-cols-2 gap-[20mm]">
+      <div className="mt-[12mm] grid grid-cols-2 gap-[20mm] break-inside-avoid">
         <div>
           <Label>Lëshuesi</Label>
           <div className="text-[9pt] font-semibold">{issuer.name}</div>
-          <StampSignature brand={sale ? brand : null} />
+          <StampSignature brand={sale ? brand : null} height={32} />
           <div className="border-t border-[#101828] pt-[1mm] text-[8pt] text-[#5F6B7A]">Nënshkrimi dhe vula</div>
         </div>
         <div>
           <Label>Pranuesi</Label>
           <div className="text-[9pt] font-semibold">{customer.name}</div>
-          <div style={{ height: '24mm' }} />
+          <div style={{ height: '32mm' }} />
           <div className="border-t border-[#101828] pt-[1mm] text-[8pt] text-[#5F6B7A]">Nënshkrimi</div>
         </div>
       </div>

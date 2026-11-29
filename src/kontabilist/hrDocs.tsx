@@ -35,18 +35,47 @@ function CompanyHead({ client }: { client: Client }) {
   )
 }
 
-/** Two signing places; the left one (the employer) carries the business's stamp and signature when it has them. */
-function Sign({ left, right, brand }: { left: string; right: string; brand?: Brand | null }) {
+function Sign({ left, right }: { left: string; right: string }) {
   return (
     <div className="mt-12 grid grid-cols-2 gap-16 text-[12px]">
       <div>
-        <div>{left}</div>
-        {brand?.stamp || brand?.signature ? <StampSignature brand={brand} height={22} /> : <div className="h-10" />}
-        <div className="border-t border-black pt-1">{brand?.stamp ? 'Nënshkrimi dhe vula' : 'Nënshkrimi'}</div>
+        <div className="mb-10">{left}</div>
+        <div className="border-t border-black pt-1">Nënshkrimi</div>
       </div>
       <div>
         <div className="mb-10">{right}</div>
         <div className="border-t border-black pt-1">Nënshkrimi</div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The signing places of a decision: the employer's authorised person by name, with the business's scanned
+ * signature and stamp right beside the name (from the business profile); the employee on the right.
+ */
+function DecisionSign({ authorized, brand, employee }: { authorized?: string | null; brand?: Brand | null; employee: string }) {
+  const has = Boolean(brand?.stamp || brand?.signature)
+  return (
+    <div className="mt-12 grid grid-cols-[1.45fr_1fr] gap-12 text-[12px] break-inside-avoid">
+      <div>
+        <div>Për punëdhënësin:</div>
+        <div className="mt-1 flex items-end gap-5">
+          <div className="shrink-0 pb-6">
+            <div className="font-semibold">{authorized?.trim() || '______________________'}</div>
+            <div className="text-[10px] text-black/60">Personi i autorizuar</div>
+          </div>
+          <div className="min-w-0 flex-1">
+            {has ? <StampSignature brand={brand} height={28} /> : <div className="h-14" />}
+            <div className="border-t border-black pt-1 text-[11px]">{brand?.stamp ? 'Nënshkrimi dhe vula' : 'Nënshkrimi'}</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div>Pranoi:</div>
+        <div className="mt-1 font-semibold">{employee}</div>
+        <div className="h-[22mm]" />
+        <div className="border-t border-black pt-1 text-[11px]">Nënshkrimi</div>
       </div>
     </div>
   )
@@ -269,7 +298,7 @@ export function LeaveDecision({ client, e, leave, ent, brand }: { client: Client
       <p className="mt-6 font-bold">Këshilla juridike:</p>
       <p>Kundër këtij vendimi punëtori/ja mund të paraqesë kërkesë te punëdhënësi brenda afatit të paraparë me Ligjin e Punës.</p>
       <p className="mt-4 text-[11px]">Vendimi i dorëzohet: punëtorit/es, dosjes personale, kontabilitetit.</p>
-      <Sign left={`Për punëdhënësin: ${client.representative ?? ''}`} right={`Pranoi: ${fullName(e)}`} brand={brand} />
+      <DecisionSign authorized={client.representative} brand={brand} employee={fullName(e)} />
     </div>
   )
 }
