@@ -216,6 +216,7 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
       {kind !== 'proforma' && (
         <ImportDialog
           clientId={clientId}
+          vatRegistered={client.vat_registered}
           kind={kind}
           open={importOpen}
           onClose={() => setImportOpen(false)}

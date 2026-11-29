@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { FileSpreadsheet } from 'lucide-react'
-import { Button, Dialog } from '@/components/ui'
+import { Button, Dialog, Select } from '@/components/ui'
 import { formatEUR, round2 } from '@/lib/money'
-import { importDocs, PURCHASE_CATEGORIES, SALE_CATEGORIES, type DocCategory, type DocInput, type DocKind } from './api'
+import { DuplicateInvoice, importDocs, PURCHASE_CATEGORIES, saveInvoice, SALE_CATEGORIES, type DocCategory, type DocInput, type DocKind } from './api'
+import { BOOK_LABELS } from './atkBooks'
+import { parseBook, type BookImportResult } from './atkBookImport'
 
 // Excel import of documents (amounts per rate, one row per invoice).
 const COLUMNS = ['Data', 'Nr. i faturës', 'Partneri', 'NUI', 'Nr. TVSH', 'Baza 18%', 'TVSH 18%', 'Baza 8%', 'TVSH 8%', '0%', 'E liruar', 'Kategoria', 'Pagesa', 'Përshkrimi']
@@ -102,8 +104,57 @@ function parseRows(kind: DocKind, data: unknown[][]): { rows: Omit<DocInput, 'id
   return { rows, errors }
 }
 
-export function ImportDialog({ clientId, kind, open, onClose, onDone }: { clientId: string; kind: DocKind; open: boolean; onClose: () => void; onDone: () => void }) {
+interface BookRun {
+  done: number
+  imported: number
+  duplicates: string[]
+  failed: string[]
+}
+
+/** Saves the documents of an ATK book one by one: duplicates (same number / supplier) are left out and listed. */
+async function importBook(clientId: string, book: BookImportResult, paid: boolean, progress: (r: BookRun) => void): Promise<BookRun> {
+  const r: BookRun = { done: 0, imported: 0, duplicates: [], failed: [] }
+  for (const d of book.docs) {
+    try {
+      await saveInvoice(clientId, {
+        kind: d.kind,
+        doc_type: 'invoice',
+        category: d.category as DocCategory,
+        doc_date: d.doc_date,
+        doc_no: d.doc_no || null,
+        partner_name: d.partner_name || null,
+        partner_nui: d.partner_nui || null,
+        partner_vat: d.partner_vat || null,
+        export: d.export,
+        vat_deductible: d.vat_deductible,
+        vat_flag: d.vat_flag,
+        lines: [],
+        net_e: d.net_e,
+        vat_e: d.vat_e,
+        net_d: d.net_d,
+        vat_d: d.vat_d,
+        amt_c: d.amt_c,
+        amt_a: d.amt_a,
+        paid_now: paid ? { method: 'bank' } : null,
+      })
+      r.imported++
+    } catch (e) {
+      const msg = (e as Error).message
+      const who = `Rreshti ${d.line} (${d.doc_no || 'pa numër'}, ${d.partner_name || 'pa emër'})`
+      if (e instanceof DuplicateInvoice || /përdoret tashmë|regjistruar tashmë/.test(msg)) r.duplicates.push(who)
+      else r.failed.push(`${who}: ${msg}`)
+    }
+    r.done++
+    progress({ ...r })
+  }
+  return r
+}
+
+export function ImportDialog({ clientId, vatRegistered, kind, open, onClose, onDone }: { clientId: string; vatRegistered?: boolean; kind: DocKind; open: boolean; onClose: () => void; onDone: () => void }) {
   const [parsed, setParsed] = useState<{ rows: Omit<DocInput, 'id'>[]; errors: string[]; file: string } | null>(null)
+  const [book, setBook] = useState<(BookImportResult & { file: string }) | null>(null)
+  const [paid, setPaid] = useState<'paid' | 'open'>('paid')
+  const [progress, setProgress] = useState<BookRun | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
   const run = useMutation({
     mutationFn: () => importDocs(clientId, parsed!.rows),
@@ -112,19 +163,46 @@ export function ImportDialog({ clientId, kind, open, onClose, onDone }: { client
       onDone()
     },
   })
+  const runBook = useMutation({
+    mutationFn: () => importBook(clientId, book!, paid === 'paid', setProgress),
+    onSuccess: (r) => {
+      setProgress(r)
+      // nothing to look at: close; otherwise stay open on the list of duplicates / errors
+      if (!r.duplicates.length && !r.failed.length) {
+        reset()
+        onDone()
+      }
+    },
+  })
 
-  const close = () => {
+  const reset = () => {
     setParsed(null)
+    setBook(null)
+    setProgress(null)
     setReadError(null)
     run.reset()
-    onClose()
+    runBook.reset()
+  }
+  const close = () => {
+    if (runBook.isPending) return
+    const imported = (progress?.imported ?? 0) > 0
+    reset()
+    if (imported) onDone()
+    else onClose()
   }
 
   const pick = async (file: File) => {
-    setReadError(null)
+    reset()
     try {
       const { readSheet } = await import('read-excel-file/browser')
       const data = (await readSheet(file)) as unknown[][]
+      // an ATK book (any of the four templates) is recognised by its header; otherwise the simple table
+      const b = parseBook(data)
+      if (b) {
+        const side = b.book.startsWith('sales') ? 'sale' : 'purchase'
+        if (side !== kind) return setReadError(`Ky skedar është “${BOOK_LABELS[b.book]}”. Importoje te ${side === 'sale' ? 'Faturat e shitjes' : 'Blerjet dhe shpenzimet'}.`)
+        return setBook({ ...b, file: file.name })
+      }
       setParsed({ ...parseRows(kind, data), file: file.name })
     } catch (e) {
       setReadError('Skedari nuk u lexua: ' + (e as Error).message)
@@ -141,32 +219,48 @@ export function ImportDialog({ clientId, kind, open, onClose, onDone }: { client
   }
 
   const total = parsed?.rows.reduce((a, r) => a + r.net_e + r.vat_e + r.net_d + r.vat_d + r.amt_c + r.amt_a, 0) ?? 0
+  const bookTotal = book?.docs.reduce((a, r) => a + r.net_e + r.vat_e + r.net_d + r.vat_d + r.amt_c + r.amt_a, 0) ?? 0
+  const bookVat = book?.docs.reduce((a, r) => a + r.vat_e + r.vat_d, 0) ?? 0
+  const finished = Boolean(progress && runBook.isSuccess)
 
   return (
     <Dialog
       open={open}
       onClose={close}
       title={kind === 'sale' ? 'Importo faturat e shitjes' : 'Importo faturat e blerjes'}
-      subtitle="Kolonat: Data, Nr. i faturës, Partneri, NUI, Nr. TVSH, Baza 18%, TVSH 18%, Baza 8%, TVSH 8%, 0%, E liruar, Kategoria, Pagesa, Përshkrimi."
+      subtitle={`Libri i ${kind === 'sale' ? 'shitjes' : 'blerjes'} i ATK-së (me ose pa TVSH) njihet vetë. Ose një tabelë me kolonat: Data, Nr. i faturës, Partneri, NUI, Nr. TVSH, Baza 18%, TVSH 18%, Baza 8%, TVSH 8%, 0%, E liruar, Kategoria, Pagesa, Përshkrimi.`}
       width="md:max-w-[600px]"
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
           {run.error && <span className="mr-auto text-sm text-warn-700">{(run.error as Error).message}</span>}
-          <Button variant="secondary" onClick={() => void template()}>
-            Shkarko shabllonin
-          </Button>
-          <Button disabled={!parsed || parsed.rows.length === 0} loading={run.isPending} onClick={() => run.mutate()}>
-            Importo {parsed?.rows.length ? `(${parsed.rows.length})` : ''}
-          </Button>
+          {book ? (
+            finished ? (
+              <Button onClick={close}>Mbyll</Button>
+            ) : (
+              <Button disabled={book.docs.length === 0} loading={runBook.isPending} onClick={() => runBook.mutate()}>
+                {runBook.isPending && progress ? `${progress.done} / ${book.docs.length}` : `Importo librin (${book.docs.length})`}
+              </Button>
+            )
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => void template()}>
+                Shkarko shabllonin
+              </Button>
+              <Button disabled={!parsed || parsed.rows.length === 0} loading={run.isPending} onClick={() => run.mutate()}>
+                Importo {parsed?.rows.length ? `(${parsed.rows.length})` : ''}
+              </Button>
+            </>
+          )}
         </div>
       }
     >
       <label className="flex min-h-[120px] cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-field bg-[#F9FAFB] px-4 text-center hover:border-brand-600">
         <FileSpreadsheet className="h-7 w-7 text-brand-600" />
-        <span className="font-semibold">{parsed ? parsed.file : 'Zgjidh skedarin Excel (.xlsx)'}</span>
-        <span className="text-sm text-muted">Rreshti i parë me tituj; çdo rresht tjetër një faturë.</span>
+        <span className="font-semibold">{book?.file ?? parsed?.file ?? 'Zgjidh skedarin Excel (.xlsx)'}</span>
+        <span className="text-sm text-muted">Libri i ATK-së ose një tabelë me tituj; çdo rresht një faturë.</span>
         <input
           type="file"
+          disabled={runBook.isPending}
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           className="hidden"
           onChange={(e) => {
@@ -177,6 +271,67 @@ export function ImportDialog({ clientId, kind, open, onClose, onDone }: { client
         />
       </label>
       {readError && <p className="mt-3 text-sm text-warn-700">{readError}</p>}
+      {book && (
+        <div className="mt-4 text-sm">
+          <p className="font-semibold text-ink">{BOOK_LABELS[book.book]}</p>
+          {vatRegistered !== undefined && vatRegistered !== book.book.endsWith('_vat') && (
+            <p className="mt-2 rounded-ctl bg-amber-100 px-3 py-2 text-amber-700">
+              {vatRegistered ? 'Klienti është në TVSH, por ky është libri pa TVSH: faturat hyjnë pa TVSH.' : 'Klienti nuk është në TVSH, por ky është libri me TVSH. Kontrollo klientin ose skedarin para importit.'}
+            </p>
+          )}
+          <p className="mt-1">
+            <strong>{book.docs.length}</strong> fatura gati për import · gjithsej <strong>{formatEUR(bookTotal)}</strong>
+            {bookVat > 0 && <> · TVSH {formatEUR(bookVat)}</>}
+          </p>
+          <p className="mt-1 text-muted">
+            TVSH-ja llogaritet nga baza e çdo rreshti (18% / 8%), si në libër. Faturat që janë tashmë në program (i njëjti numër{kind === 'purchase' ? ' dhe furnitor' : ''}) lihen jashtë.
+          </p>
+          {!progress && (
+            <div className="mt-3 max-w-[320px]">
+              <Select
+                label="Pagesa e faturave"
+                value={paid}
+                onChange={(e) => setPaid(e.target.value as 'paid' | 'open')}
+                options={[
+                  { value: 'paid', label: 'Të paguara me bankë' },
+                  { value: 'open', label: `Pa ${kind === 'sale' ? 'arkëtuar' : 'paguar'} (borxh)` },
+                ]}
+              />
+            </div>
+          )}
+          {book.skipped.length > 0 && (
+            <div className="mt-3 max-h-[160px] overflow-y-auto rounded-ctl bg-amber-100 px-4 py-3 text-amber-700">
+              <div className="font-semibold">{book.skipped.length} rreshta nuk importohen:</div>
+              {book.skipped.slice(0, 50).map((e) => (
+                <div key={e}>{e}</div>
+              ))}
+            </div>
+          )}
+          {progress && (
+            <div className="mt-3 rounded-ctl bg-[#F5F7FA] px-4 py-3">
+              <div>
+                <strong>{progress.imported}</strong> fatura u importuan{progress.done < book.docs.length ? ` · ${progress.done} nga ${book.docs.length}` : ''}
+              </div>
+              {progress.duplicates.length > 0 && (
+                <div className="mt-2 max-h-[120px] overflow-y-auto text-muted">
+                  <div className="font-semibold text-ink">{progress.duplicates.length} ishin tashmë në program:</div>
+                  {progress.duplicates.slice(0, 50).map((e) => (
+                    <div key={e}>{e}</div>
+                  ))}
+                </div>
+              )}
+              {progress.failed.length > 0 && (
+                <div className="mt-2 max-h-[120px] overflow-y-auto text-warn-700">
+                  <div className="font-semibold">{progress.failed.length} nuk u ruajtën:</div>
+                  {progress.failed.slice(0, 50).map((e) => (
+                    <div key={e}>{e}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {parsed && (
         <div className="mt-4 text-sm">
           <p>
