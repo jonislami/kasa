@@ -150,7 +150,7 @@ async function importBook(clientId: string, book: BookImportResult, paid: boolea
   return r
 }
 
-export function ImportDialog({ clientId, kind, open, onClose, onDone }: { clientId: string; kind: DocKind; open: boolean; onClose: () => void; onDone: () => void }) {
+export function ImportDialog({ clientId, vatRegistered, kind, open, onClose, onDone }: { clientId: string; vatRegistered?: boolean; kind: DocKind; open: boolean; onClose: () => void; onDone: () => void }) {
   const [parsed, setParsed] = useState<{ rows: Omit<DocInput, 'id'>[]; errors: string[]; file: string } | null>(null)
   const [book, setBook] = useState<(BookImportResult & { file: string }) | null>(null)
   const [paid, setPaid] = useState<'paid' | 'open'>('paid')
@@ -274,6 +274,11 @@ export function ImportDialog({ clientId, kind, open, onClose, onDone }: { client
       {book && (
         <div className="mt-4 text-sm">
           <p className="font-semibold text-ink">{BOOK_LABELS[book.book]}</p>
+          {vatRegistered !== undefined && vatRegistered !== book.book.endsWith('_vat') && (
+            <p className="mt-2 rounded-ctl bg-amber-100 px-3 py-2 text-amber-700">
+              {vatRegistered ? 'Klienti është në TVSH, por ky është libri pa TVSH: faturat hyjnë pa TVSH.' : 'Klienti nuk është në TVSH, por ky është libri me TVSH. Kontrollo klientin ose skedarin para importit.'}
+            </p>
+          )}
           <p className="mt-1">
             <strong>{book.docs.length}</strong> fatura gati për import · gjithsej <strong>{formatEUR(bookTotal)}</strong>
             {bookVat > 0 && <> · TVSH {formatEUR(bookVat)}</>}
