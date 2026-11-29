@@ -2,6 +2,8 @@ import { useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { kosovoDateISO } from '@/lib/clock'
 import type { Client } from './api'
+import type { Brand } from './brand'
+import { StampSignature } from './InvoiceA4'
 import { entitlement, fullName, returnDay, type Entitlement } from './hr'
 import { CONTRACT_LABELS, LEAVE_LABELS, type Employee, type Leave } from './payroll'
 
@@ -33,12 +35,14 @@ function CompanyHead({ client }: { client: Client }) {
   )
 }
 
-function Sign({ left, right }: { left: string; right: string }) {
+/** Two signing places; the left one (the employer) carries the business's stamp and signature when it has them. */
+function Sign({ left, right, brand }: { left: string; right: string; brand?: Brand | null }) {
   return (
     <div className="mt-12 grid grid-cols-2 gap-16 text-[12px]">
       <div>
-        <div className="mb-10">{left}</div>
-        <div className="border-t border-black pt-1">Nënshkrimi</div>
+        <div>{left}</div>
+        {brand?.stamp || brand?.signature ? <StampSignature brand={brand} height={22} /> : <div className="h-10" />}
+        <div className="border-t border-black pt-1">{brand?.stamp ? 'Nënshkrimi dhe vula' : 'Nënshkrimi'}</div>
       </div>
       <div>
         <div className="mb-10">{right}</div>
@@ -223,7 +227,7 @@ const PAY_TEXT: Partial<Record<Leave['kind'], string>> = {
   special: 'Gjatë këtij pushimi punëtori/ja ka të drejtë në kompensim të pagës.',
 }
 
-export function LeaveDecision({ client, e, leave, ent }: { client: Client; e: Employee; leave: Leave; ent?: Entitlement }) {
+export function LeaveDecision({ client, e, leave, ent, brand }: { client: Client; e: Employee; leave: Leave; ent?: Entitlement; brand?: Brand | null }) {
   const year = Number(leave.from_date.slice(0, 4))
   const annual = leave.kind === 'annual'
   const back = returnDay(leave.to_date, e.work_days ?? 5)
@@ -265,7 +269,7 @@ export function LeaveDecision({ client, e, leave, ent }: { client: Client; e: Em
       <p className="mt-6 font-bold">Këshilla juridike:</p>
       <p>Kundër këtij vendimi punëtori/ja mund të paraqesë kërkesë te punëdhënësi brenda afatit të paraparë me Ligjin e Punës.</p>
       <p className="mt-4 text-[11px]">Vendimi i dorëzohet: punëtorit/es, dosjes personale, kontabilitetit.</p>
-      <Sign left={`Për punëdhënësin: ${client.representative ?? ''}`} right={`Pranoi: ${fullName(e)}`} />
+      <Sign left={`Për punëdhënësin: ${client.representative ?? ''}`} right={`Pranoi: ${fullName(e)}`} brand={brand} />
     </div>
   )
 }

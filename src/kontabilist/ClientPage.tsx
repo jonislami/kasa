@@ -32,10 +32,12 @@ import { DocumentsTab } from './DocumentsTab'
 import { AtkBooksTab } from './AtkBooksTab'
 import { WrTab } from './AtkFormsView'
 import { ComplianceTab } from './ComplianceTab'
+import { BrandCard } from './BrandCard'
+import { BillingTab } from './BillingTab'
 import { HrTab } from './HrTab'
 import { useHotkey } from './shortcuts'
 
-type TabKey = 'kontrolli' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
+type TabKey = 'kontrolli' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
 const TABS: { key: TabKey; label: string; kasaOnly?: boolean }[] = [
   { key: 'paneli', label: 'Paneli' },
   { key: 'pasqyra', label: 'Pasqyra' },
@@ -64,6 +66,7 @@ const TABS: { key: TabKey; label: string; kasaOnly?: boolean }[] = [
   { key: 'tvsh_permbledhje', label: 'TVSH sipas normave' },
   { key: 'tvsh', label: 'TVSH' },
   { key: 'kontrolli', label: 'Kontrolli para dorëzimit' },
+  { key: 'faturimi', label: 'Faturimi masiv' },
   { key: 'librat_atk', label: 'Libri i shitjes dhe i blerjes (ATK)' },
   { key: 'wr', label: 'Formulari WR – tatimi në burim' },
   { key: 'fitimi', label: 'Fitimi' },
@@ -175,7 +178,7 @@ export function ClientPage({ me }: { me: AccMe }) {
   }
 
   const toolbar =
-    ['klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli'].includes(tab.key) ? undefined : (
+    ['klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi'].includes(tab.key) ? undefined : (
       <>
         <PeriodPicker period={period} onChange={setPeriod} disableNext={isCurrent} />
         <Button variant="secondary" onClick={() => void exportAll()} disabled={!s} loading={exporting}>
@@ -250,6 +253,7 @@ export function ClientPage({ me }: { me: AccMe }) {
               </>
             )}
             {tab.key === 'proformat' && <DocumentsTab client={client} kind="proforma" from={range.from} to={range.to} onChanged={refresh} />}
+            {tab.key === 'faturimi' && <BillingTab client={client} />}
             {tab.key === 'partneret' && <PartnersTab clientId={client.id} clientName={client.name} from={range.from} to={range.to} />}
             {tab.key === 'borxhet' && <DebtsTab client={client} onChanged={refresh} />}
             {tab.key === 'tvsh' && <VatFormTab client={client} />}
@@ -276,7 +280,7 @@ export function ClientPage({ me }: { me: AccMe }) {
             {tab.key === 'fitimi' && <ProfitTab s={s} />}
             {tab.key === 'arka' && linked && <CashTab s={s} />}
             {tab.key === 'stoku' && linked && (kasaOpen && books.data?.kasa ? <StockTab s={books.data.kasa} /> : <p className="py-10 text-center text-muted">Duke hapur të dhënat e KontoSef-it…</p>)}
-            {tab.key === 'klienti' && <ClientTab client={client} kasaName={books.data?.kasa?.business.name ?? null} onChanged={refresh}  admin={(me.accountant?.role ?? 'admin') === 'admin'} />}
+            {tab.key === 'klienti' && <ClientTab client={client} kasaName={books.data?.kasa?.business.name ?? null} onChanged={refresh}  admin={(me.accountant?.role ?? 'admin') === 'admin'} canSign={(me.accountant?.role ?? 'admin') !== 'assistant'} />}
           </div>
         </BooksScopeProvider>
       )}
@@ -328,7 +332,7 @@ function docsSheet(s: { business: { name: string; nui: string | null }; from: st
 // ---------------------------------------------------------------------------
 // Client data, KontoSef link, archive / delete
 // ---------------------------------------------------------------------------
-function ClientTab({ client, kasaName, onChanged, admin }: { client: Client; kasaName: string | null; onChanged: () => void; admin: boolean }) {
+function ClientTab({ client, kasaName, onChanged, admin, canSign }: { client: Client; kasaName: string | null; onChanged: () => void; admin: boolean; canSign: boolean }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
@@ -393,6 +397,7 @@ function ClientTab({ client, kasaName, onChanged, admin }: { client: Client; kas
       </Card>
 
       <div className="flex flex-col gap-4 md:gap-5">
+        <BrandCard client={client} canEdit={canSign} />
         <Card className="p-5">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-100 text-brand-600">
