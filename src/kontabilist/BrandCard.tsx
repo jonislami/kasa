@@ -7,9 +7,9 @@ import { BRAND_LABELS, brandImage, MIGRATION_HINT, setBrand, useBrand, type Bran
 import { StampSignature } from './InvoiceA4'
 
 const KINDS: { kind: BrandKind; hint: string }[] = [
+  { kind: 'logo', hint: 'Del në krye të faturës, majtas, para emrit të biznesit.' },
   { kind: 'stamp', hint: 'Vula e skanuar, mirë në sfond të bardhë.' },
   { kind: 'signature', hint: 'Nënshkrimi i personit të autorizuar, me stilolaps të errët.' },
-  { kind: 'logo', hint: 'Del në krye të faturës.' },
 ]
 
 /**
@@ -56,7 +56,7 @@ export function BrandCard({ client, canEdit }: { client: Client; canEdit: boolea
         </div>
         <div>
           <h2 className="text-[16px] font-semibold tracking-[-0.01em]">Vula dhe nënshkrimi</h2>
-          <p className="text-sm text-muted">Dalin vetë te faturat e shitjes (edhe te faturimi masiv) dhe te vendimet e pushimit, në pamje, PDF dhe letër.</p>
+          <p className="text-sm text-muted">Logoja del në krye të faturave të shitjes; vula dhe nënshkrimi te faturat (edhe te faturimi masiv) dhe te vendimet e pushimit – në pamje, PDF dhe letër.</p>
         </div>
       </div>
 
@@ -101,8 +101,22 @@ export function BrandCard({ client, canEdit }: { client: Client; canEdit: boolea
           {/* how it sits on the document: the issuer's signing place of the invoice */}
           <div className="mt-4">
             <div className="text-xs font-semibold uppercase tracking-[0.06em] text-muted">Si duket në dokument</div>
-            <div className="mt-2 rounded-ctl border border-line bg-white p-4">
-              <div className="max-w-[300px] font-[Inter] text-[12px] text-black">
+            <div className="mt-2 rounded-ctl border border-line bg-white p-4 font-[Inter] text-black">
+              {/* the head of the invoice */}
+              <div className="flex items-start justify-between gap-4 border-b-2 border-brand-600 pb-3">
+                <div className="flex min-w-0 items-start gap-3">
+                  {shown.logo && <img src={shown.logo} alt="Logoja" className="max-h-[56px] max-w-[110px] shrink-0 object-contain" />}
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-bold leading-tight">{client.name}</div>
+                    <div className="text-[11px] text-[#475467]">{[client.address, client.city].filter(Boolean).join(', ') || 'Adresa'}</div>
+                  </div>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="text-[18px] font-bold uppercase leading-none text-brand-600">Faturë</div>
+                  <div className="mt-1 text-[11px] font-semibold">Nr. F-2026-0001</div>
+                </div>
+              </div>
+              <div className="mt-4 max-w-[300px] text-[12px]">
                 <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#5F6B7A]">Lëshuesi</div>
                 <div className="font-semibold">{client.name}</div>
                 <StampSignature brand={shown} height={22} />

@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { formatDecimal } from '@/lib/decimal'
-import { formatDay } from '@/features/accounting/api'
 import type { Client, DocDetail } from './api'
 import type { Brand } from './brand'
 
+/** 31.10.2026 (pure: this component is also drawn outside the browser, in checks). */
+const formatDay = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`
 const nf2 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 /** 1.234,50 € */
 export const money = (v: number) => `${nf2.format(v)} €`
