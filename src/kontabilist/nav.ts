@@ -91,7 +91,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { key: 'pasqyrat', label: 'Pasqyrat financiare', icon: FileBarChart, keywords: 'bilanci i gjendjes pf' },
       { key: 'fitimi', label: 'Fitimi dhe humbja', icon: TrendingUp },
-      { key: 'tvsh_permbledhje', label: 'TVSH sipas normave', icon: FileBarChart },
+      { key: 'tvsh_permbledhje', label: 'TVSH sipas normave', icon: FileBarChart, vatOnly: true },
     ],
   },
   {
