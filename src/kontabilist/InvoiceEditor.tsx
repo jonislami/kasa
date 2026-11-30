@@ -22,6 +22,7 @@ import {
   type InvoiceInput,
 } from './api'
 import { EMPTY_PARTNER, PartnerDialog } from './PartnersTab'
+import { formatIban } from './banks'
 import { VAT_FLAG_LABELS, type VatFlag } from './vat'
 import { useHotkey } from './shortcuts'
 
@@ -426,7 +427,7 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
                   onChange={(e) => setF({ ...f, pay_account_id: e.target.value || null })}
                   options={[
                     { value: '', label: banks.length ? 'Pa llogari bankare në faturë' : 'Shto llogari te “Arka dhe banka”' },
-                    ...banks.map((a) => ({ value: a.id, label: [a.bank_name?.trim() || a.name, a.iban].filter(Boolean).join(' · ') })),
+                    ...banks.map((a) => ({ value: a.id, label: [a.bank_name?.trim() || a.name, a.iban && formatIban(a.iban)].filter(Boolean).join(' · ') })),
                   ]}
                 />
               )}

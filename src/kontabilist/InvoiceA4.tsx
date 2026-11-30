@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { formatDecimal } from '@/lib/decimal'
 import { amountWords } from './amountWords'
+import { formatIban } from './banks'
 import type { Client, DocDetail } from './api'
 import type { Brand } from './brand'
 
@@ -114,7 +115,8 @@ export function InvoiceA4({ d, client, brand, account }: { d: DocDetail; client:
   const toPay = d.kind === 'proforma' ? d.total : partlyPaid ? d.open : d.total
   // the bank account chosen on the invoice; older invoices: the bank in the company's details
   const bankName = (account ? account.bank_name : client.bank_name)?.trim() || null
-  const iban = (account ? account.iban : client.iban)?.trim() || null
+  const rawIban = (account ? account.iban : client.iban)?.trim() || null
+  const iban = rawIban ? formatIban(rawIban) : null
   const bank = sale && (iban || bankName)
   const th = 'px-[2mm] py-[2mm] text-[7pt] font-semibold uppercase tracking-[0.08em] text-[#4B5563]'
   const td = 'px-[2mm] py-[2.2mm] align-top'
