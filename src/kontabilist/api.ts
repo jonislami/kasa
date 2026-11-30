@@ -394,6 +394,8 @@ export interface Doc {
   vat_flag?: InvoiceInput['vat_flag']
   /** ATK category (0032). */
   atk_category?: string | null
+  /** The company's bank account the customer pays into (0060). */
+  pay_account_id?: string | null
   /** From acc_doc_balances (0016); before the migration: derived from `payment`. */
   paid: number
   credited: number
@@ -511,6 +513,8 @@ export interface InvoiceInput {
   vat_flag?: 'none' | 'service_abroad' | 'reverse_charge' | 'exempt_credit' | 'import' | 'farmer'
   /** ATK category of the document ("Kategoritë e mallrave dhe shërbimeve", 0032). */
   atk_category?: string | null
+  /** The company's bank account the customer pays into (sales, proformas; 0060). */
+  pay_account_id?: string | null
 }
 
 export class DuplicateInvoice extends Error {}
@@ -526,6 +530,11 @@ export async function saveInvoice(clientId: string, inv: InvoiceInput): Promise<
   if (inv.vat_flag && (inv.vat_flag !== 'none' || inv.id)) {
     const f = await supabase.rpc('acc_set_vat_flag', { p_doc: r.id, p_flag: inv.vat_flag })
     if (f.error && !['PGRST202', '42883'].includes(f.error.code ?? '')) fail(f.error)
+  }
+  // the bank account to pay into (0060); before the migration the invoice is saved without it
+  if (inv.pay_account_id !== undefined && inv.kind !== 'purchase') {
+    const a = await supabase.rpc('acc_set_doc_account', { p_doc: r.id, p_account: inv.pay_account_id })
+    if (a.error && !['PGRST202', '42883', '42703'].includes(a.error.code ?? '')) fail(a.error)
   }
   // ATK categories (0032): of the document and of each line (the database numbers the lines as sent, from 1)
   const kept = inv.lines

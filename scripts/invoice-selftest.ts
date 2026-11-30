@@ -1,6 +1,7 @@
 // The amount in words on the invoice ("Shuma me fjalë").
 //   npx tsx --tsconfig tsconfig.app.json scripts/invoice-selftest.ts
 import { amountWords, numberWords } from '../src/kontabilist/amountWords'
+import { formatIban, ibanProblem } from '../src/kontabilist/banks'
 
 let failed = 0
 const eq = (got: string, want: string) => {
@@ -33,6 +34,13 @@ eq(amountWords(50), 'pesëdhjetë euro')
 eq(amountWords(0.5), 'zero euro e pesëdhjetë cent')
 eq(amountWords(1180), 'një mijë e njëqind e tetëdhjetë euro')
 eq(amountWords(-118), 'minus njëqind e tetëmbëdhjetë euro')
+
+// IBAN: a valid Kosovo IBAN (the standard example), a wrong check digit, a short one, a valid foreign IBAN
+eq(String(ibanProblem('XK05 1212 0123 4567 8906')), 'null')
+eq(String(ibanProblem('XK06 1212 0123 4567 8906')), 'Shifrat e kontrollit të IBAN-it nuk përputhen – kontrollo numrin')
+eq(String(ibanProblem('XK05 1212 0123')), 'IBAN-i i Kosovës ka 20 shenja: XK dhe 18 shifra')
+eq(String(ibanProblem('DE89 3704 0044 0532 0130 00')), 'null')
+eq(formatIban('xk051212012345678906'), 'XK05 1212 0123 4567 8906')
 
 if (failed) {
   console.error(`\n${failed} prova dështuan`)

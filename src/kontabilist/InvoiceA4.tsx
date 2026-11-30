@@ -95,7 +95,7 @@ function PartyBox({ caption, p }: { caption: string; p: Party }) {
  * The A4 invoice of the program – the same in the preview, the PDF and on paper. On a sale the business is the issuer
  * (its logo at the top, its stamp and signature where the issuer signs); on a purchase the supplier is.
  */
-export function InvoiceA4({ d, client, brand }: { d: DocDetail; client: Client; brand?: Brand | null }) {
+export function InvoiceA4({ d, client, brand, account }: { d: DocDetail; client: Client; brand?: Brand | null; account?: { bank_name: string | null; iban: string | null } | null }) {
   const sale = d.kind !== 'purchase'
   const title = d.kind === 'proforma' ? 'Faturë proformë' : d.doc_type === 'credit_note' ? 'Faturë kreditore' : d.doc_type === 'debit_note' ? 'Faturë debitore' : 'Faturë'
   const issuer = sale ? sellerOf(client) : partnerOf(d)
@@ -112,7 +112,10 @@ export function InvoiceA4({ d, client, brand }: { d: DocDetail; client: Client; 
   ).filter(([, b]) => b)
   const partlyPaid = d.kind !== 'proforma' && d.paid > 0 && d.open > 0.004
   const toPay = d.kind === 'proforma' ? d.total : partlyPaid ? d.open : d.total
-  const bank = sale && (client.iban || client.bank_name)
+  // the bank account chosen on the invoice; older invoices: the bank in the company's details
+  const bankName = (account ? account.bank_name : client.bank_name)?.trim() || null
+  const iban = (account ? account.iban : client.iban)?.trim() || null
+  const bank = sale && (iban || bankName)
   const th = 'px-[2mm] py-[2mm] text-[7pt] font-semibold uppercase tracking-[0.08em] text-[#4B5563]'
   const td = 'px-[2mm] py-[2.2mm] align-top'
 
@@ -165,16 +168,16 @@ export function InvoiceA4({ d, client, brand }: { d: DocDetail; client: Client; 
           <dl className="mt-[1.5mm] grid grid-cols-[auto_1fr] gap-x-[4mm] gap-y-[0.6mm] text-[8.5pt]">
             <dt className="text-[#6B7280]">Mënyra</dt>
             <dd className="text-[#111827]">{d.kind === 'proforma' ? 'Transfer bankar' : PAYMENT[d.payment]}</dd>
-            {bank && client.bank_name && (
+            {bank && bankName && (
               <>
                 <dt className="text-[#6B7280]">Banka</dt>
-                <dd className="text-[#111827]">{client.bank_name}</dd>
+                <dd className="text-[#111827]">{bankName}</dd>
               </>
             )}
-            {bank && client.iban && (
+            {bank && iban && (
               <>
                 <dt className="text-[#6B7280]">IBAN</dt>
-                <dd className="font-medium tabular-nums tracking-[0.03em] text-[#111827]">{client.iban}</dd>
+                <dd className="font-medium tabular-nums tracking-[0.03em] text-[#111827]">{iban}</dd>
               </>
             )}
             <dt className="text-[#6B7280]">Referenca</dt>
@@ -327,7 +330,7 @@ export function InvoiceA4({ d, client, brand }: { d: DocDetail; client: Client; 
           </div>
           <div className="text-right">
             {issuer.contact && <div>{issuer.contact}</div>}
-            {bank && client.iban && <div>IBAN {client.iban}</div>}
+            {bank && iban && <div>{[bankName, `IBAN ${iban}`].filter(Boolean).join(' · ')}</div>}
           </div>
         </div>
       </div>
