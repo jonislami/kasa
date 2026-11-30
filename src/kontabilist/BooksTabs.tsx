@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Lock, LockOpen, Pencil, Plus, Printer, Search, Trash2 } from 'lucide-react'
+import { Lock, LockOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th, DecimalInput } from '@/components/ui'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
@@ -19,7 +18,6 @@ import {
   fetchJournal,
   fetchManualEntry,
   fetchPeriods,
-  fetchStatements,
   fetchTrialBalance,
   lockMonth,
   saveAsset,
@@ -32,11 +30,9 @@ import {
   type AssetCategory,
   type CoaAccount,
   type ManualEntry,
-  type StatementLine,
 } from './ledger'
 import { downloadReport } from './reportApi'
 import type { Row as ReportRow } from './reportXlsx'
-import { downloadStatements } from './officeFormsApi'
 
 const n2 = (v: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
 const slug = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()
@@ -518,169 +514,6 @@ export function TrialBalanceTab({ client, from, to }: { client: Client; from: st
         </Table>
       )}
     </Card>
-  )
-}
-
-export function StatementsTab({ client, from, to }: { client: Client; from: string; to: string }) {
-  const st = useQuery({ queryKey: ['client', client.id, 'statements', from, to], queryFn: () => fetchStatements(client.id, from, to) })
-  const [printing, setPrinting] = useState(false)
-  // the financial statements on the office's KSRF form, for the year of the chosen period
-  const ksrfYear = Number(to.slice(0, 4))
-  const ksrf = useMutation({ mutationFn: () => downloadStatements(client, ksrfYear) })
-  useEffect(() => {
-    if (!printing) return
-    const t = setTimeout(() => {
-      window.print()
-      setPrinting(false)
-    }, 80)
-    return () => clearTimeout(t)
-  }, [printing])
-  const d = st.data
-  const sum = (l: StatementLine[]) => l.reduce((s, x) => s + x.amount, 0)
-  const view = useMemo(() => {
-    if (!d) return null
-    const assets = sum(d.assets)
-    const liabilities = sum(d.liabilities)
-    const equity = sum(d.equity) + d.result_to_date
-    const income = sum(d.income)
-    const expenses = sum(d.expenses)
-    return { assets, liabilities, equity, income, expenses, result: income - expenses }
-  }, [d])
-
-  const xlsx = () => {
-    if (!d || !view) return
-    const lines = (l: StatementLine[]): ReportRow[] => l.map((x) => ({ cells: [x.code, x.name, x.amount], indent: 1 }))
-    const cols = [{ header: 'Konto', kind: 'code' as const }, { header: 'Zëri' }, { header: 'Shuma (€)', kind: 'money' as const }]
-    const diff = Math.round((view.assets - view.liabilities - view.equity) * 100) / 100
-    return downloadReport(
-      `pasqyrat-financiare-${slug(client.name)}-${from}-${to}.xlsx`,
-      [
-        {
-          name: 'Bilanci i gjendjes',
-          title: `Pasqyra e pozicionit financiar më ${formatDay(d.as_of)}`,
-          columns: cols,
-          filter: false,
-          band: false,
-          rows: [
-            { cells: [null, 'PASURITË'], style: 'group' },
-            ...lines(d.assets),
-            { cells: [null, 'Gjithsej pasuritë', view.assets], style: 'total' },
-            { cells: [null, 'DETYRIMET'], style: 'group' },
-            ...lines(d.liabilities),
-            { cells: [null, 'Gjithsej detyrimet', view.liabilities], style: 'subtotal' },
-            { cells: [null, 'KAPITALI'], style: 'group' },
-            ...lines(d.equity),
-            { cells: [null, 'Rezultati i periudhës (fitimi / humbja)', d.result_to_date], indent: 1 },
-            { cells: [null, 'Gjithsej kapitali', view.equity], style: 'subtotal' },
-            { cells: [null, 'Gjithsej detyrimet dhe kapitali', view.liabilities + view.equity], style: 'grand' },
-            { cells: [Math.abs(diff) < 0.01 ? 'Pasuritë = Detyrimet + Kapitali.' : `Kujdes: diferenca ${n2(diff)} ndërmjet pasurive dhe detyrimeve me kapitalin.`], style: 'note' },
-          ],
-        },
-        {
-          name: 'Pasqyra e të ardhurave',
-          title: `Pasqyra e fitimit ose humbjes ${formatDay(d.from)} – ${formatDay(d.as_of)}`,
-          columns: cols,
-          filter: false,
-          band: false,
-          rows: [
-            { cells: [null, 'TË HYRAT'], style: 'group' },
-            ...lines(d.income),
-            { cells: [null, 'Gjithsej të hyrat', view.income], style: 'total' },
-            { cells: [null, 'SHPENZIMET'], style: 'group' },
-            ...lines(d.expenses),
-            { cells: [null, 'Gjithsej shpenzimet', view.expenses], style: 'total' },
-            { cells: [null, view.result >= 0 ? 'Fitimi i periudhës' : 'Humbja e periudhës', view.result], style: 'grand' },
-          ],
-        },
-      ],
-      { title: 'Pasqyrat financiare', period: `${formatDay(d.from)} – ${formatDay(d.as_of)}` },
-    )
-  }
-
-  const block = (title: string, lines: StatementLine[], total: number, extra?: { label: string; amount: number }) => (
-    <div className="mb-3">
-      <div className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">{title}</div>
-      {lines.map((x) => (
-        <div key={x.code} className="flex justify-between py-0.5 text-[14px]">
-          <span>
-            <span className="font-mono text-muted">{x.code}</span> {x.name}
-          </span>
-          <span className="tabular-nums">{n2(x.amount)}</span>
-        </div>
-      ))}
-      {extra && (
-        <div className="flex justify-between py-0.5 text-[14px]">
-          <span>{extra.label}</span>
-          <span className="tabular-nums">{n2(extra.amount)}</span>
-        </div>
-      )}
-      <div className="mt-1 flex justify-between border-t border-line pt-1 font-semibold">
-        <span>Gjithsej</span>
-        <span className="tabular-nums">{n2(total)}</span>
-      </div>
-    </div>
-  )
-
-  const content = d && view && (
-    <div className="grid gap-4 md:gap-5 xl:grid-cols-2">
-      <Card className="p-5">
-        <h2 className="mb-3 text-[16px] font-semibold tracking-[-0.01em]">Bilanci i gjendjes më {formatDay(d.as_of)}</h2>
-        {block('Pasuritë', d.assets, view.assets)}
-        {block('Detyrimet', d.liabilities, view.liabilities)}
-        {block('Kapitali', d.equity, view.equity, { label: 'Rezultati (fitimi / humbja)', amount: d.result_to_date })}
-        <div className={cn('mt-2 rounded-ctl px-3 py-2 text-sm font-semibold', Math.abs(view.assets - view.liabilities - view.equity) < 0.01 ? 'bg-brand-100 text-brand-600' : 'bg-warn-100 text-warn-700')}>
-          Pasuritë {n2(view.assets)} = Detyrimet + Kapitali {n2(view.liabilities + view.equity)}
-        </div>
-      </Card>
-      <Card className="p-5">
-        <h2 className="mb-3 text-[16px] font-semibold tracking-[-0.01em]">
-          Pasqyra e të ardhurave {formatDay(d.from)} – {formatDay(d.as_of)}
-        </h2>
-        {block('Të hyrat', d.income, view.income)}
-        {block('Shpenzimet', d.expenses, view.expenses)}
-        <div className={cn('mt-2 flex justify-between rounded-ctl px-3 py-3 text-[17px] font-semibold tracking-[-0.015em]', view.result >= 0 ? 'bg-brand-100 text-brand-600' : 'bg-warn-100 text-warn-700')}>
-          <span>{view.result >= 0 ? 'Fitimi' : 'Humbja'}</span>
-          <span className="tabular-nums">{formatEUR(view.result)}</span>
-        </div>
-      </Card>
-    </div>
-  )
-
-  return (
-    <div className="flex flex-col gap-4 md:gap-5">
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button onClick={() => ksrf.mutate()} loading={ksrf.isPending} title={`Formulari i pasqyrave financiare (KSRF) për vitin ${ksrfYear} dhe ${ksrfYear - 1}`}>
-          Pasqyrat KSRF {ksrfYear} (Excel)
-        </Button>
-        <Button variant="secondary" onClick={() => void xlsx()} disabled={!d}>
-          Excel
-        </Button>
-        <Button variant="secondary" onClick={() => setPrinting(true)} disabled={!d}>
-          <Printer className="h-4 w-4" /> Printo / PDF
-        </Button>
-      </div>
-      {ksrf.error && <p className="rounded-ctl bg-warn-100 px-4 py-2.5 text-sm text-warn-700">{(ksrf.error as Error).message}</p>}
-      {ksrf.data && (
-        <div className={cn('rounded-ctl px-4 py-2.5 text-sm', Math.abs(ksrf.data.check) < 0.01 && Math.abs(ksrf.data.checkPrev) < 0.01 && !ksrf.data.unmapped.length ? 'bg-brand-100 text-brand-700' : 'bg-amber-100 text-amber-700')}>
-          Pasqyrat KSRF {ksrfYear} u shkarkuan.{' '}
-          {Math.abs(ksrf.data.check) < 0.01 && Math.abs(ksrf.data.checkPrev) < 0.01
-            ? 'Bilanci i gjendjes barazohet për të dy vitet.'
-            : `Bilanci nuk barazohet: diferenca ${n2(ksrf.data.check)} (${ksrfYear}), ${n2(ksrf.data.checkPrev)} (${ksrfYear - 1}) – kontrollo bilancin provues.`}
-          {ksrf.data.unmapped.length > 0 && ` Kontot ${ksrf.data.unmapped.join(', ')} janë vendosur te "të tjera" në shpalosje – kontrolloji.`}
-          {' '}Shuma e furnitorëve është vetëm te shënimi 3.8 (bilanci i merr nga aty).
-        </div>
-      )}
-      {!d ? <p className={st.error ? 'text-sm text-warn-700' : 'py-10 text-center text-muted'}>{st.error ? (st.error as Error).message : 'Duke ngarkuar…'}</p> : content}
-      {printing &&
-        content &&
-        createPortal(
-          <div className="print-root print-a4 hidden bg-white text-[11px] text-black">
-            <div className="mb-2 text-[16px] font-semibold tracking-[-0.015em]">{client.name} – Pasqyrat financiare</div>
-            {content}
-          </div>,
-          document.body,
-        )}
-    </div>
   )
 }
 

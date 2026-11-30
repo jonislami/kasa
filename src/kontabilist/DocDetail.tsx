@@ -126,6 +126,7 @@ export function DocDetailDialog({
     vat_deductible: x.vat_nd === 0,
     vat_flag: x.vat_flag ?? 'none',
     atk_category: x.atk_category ?? null,
+    pay_account_id: x.pay_account_id ?? null,
     lines: x.lines.map((l) => ({ description: l.description, unit: l.unit, quantity: l.quantity, unit_price: l.unit_price, discount_pct: l.discount_pct, vat_code: l.vat_code, category_code: l.category_code ?? null })),
     // amounts are stored with the sign of the document; the editor works with positive numbers
     net_e: Math.abs(x.net_e),
@@ -267,7 +268,8 @@ export function DocDetailDialog({
                   <h3 className="font-semibold">Pagesat</h3>
                   {canPay && !pay && (
                     <Button size="sm" variant="secondary" onClick={() => {
-                        const acc = accList.find((a) => a.kind === 'bank') ?? accList[0]
+                        // the money goes, by default, into the account written on the invoice
+                        const acc = accList.find((a) => a.id === d.pay_account_id) ?? accList.find((a) => a.kind === 'bank') ?? accList[0]
                         setPay({ amount: formatDecimal(Math.abs(open), 2), date: kosovoDateISO(), method: acc?.kind ?? 'bank', account: acc?.id ?? '', reference: '' })
                       }}>
                       <Wallet className="h-4 w-4" /> Regjistro pagesë
@@ -424,7 +426,7 @@ export function DocDetailDialog({
 
       {d && (
         <A4Preview open={preview} onClose={() => setPreview(false)} title={`${d.kind === 'purchase' ? 'Fatura e blerjes' : d.kind === 'proforma' ? 'Proforma' : 'Fatura'} ${d.doc_no ?? ''}`} subtitle="Kështu del në PDF dhe në letër (A4).">
-          <InvoiceA4 d={d} client={client} brand={brand.data} />
+          <InvoiceA4 d={d} client={client} brand={brand.data} account={(accounts.data ?? []).find((a) => a.id === d.pay_account_id) ?? null} />
         </A4Preview>
       )}
     </>

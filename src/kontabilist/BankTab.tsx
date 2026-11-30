@@ -32,6 +32,7 @@ import {
   type TxCategory,
 } from './api'
 import { BankImportDialog } from './BankImport'
+import { formatIban, ibanProblem, KOSOVO_BANKS } from './banks'
 import { downloadSheets } from './xls'
 
 const IN_CATS: TxCategory[] = ['income', 'owner', 'loan', 'interest', 'other']
@@ -293,7 +294,7 @@ function AccountDialog({ clientId, value, onClose, onSaved }: { clientId: string
     if (value) setF({ opening_date: `${kosovoDateISO().slice(0, 4)}-01-01`, ...value })
   }, [value])
   const save = useMutation({
-    mutationFn: () => saveAccount(clientId, f),
+    mutationFn: () => saveAccount(clientId, { ...f, bank_name: f.bank_name?.trim() || null, iban: f.iban ? formatIban(f.iban) : f.iban }),
     onSuccess: () => {
       onSaved()
       onClose()
@@ -325,7 +326,7 @@ function AccountDialog({ clientId, value, onClose, onSaved }: { clientId: string
             <Button variant="secondary" onClick={onClose}>
               Anulo
             </Button>
-            <Button loading={save.isPending} onClick={() => save.mutate()}>
+            <Button loading={save.isPending} disabled={f.kind !== 'cash' && Boolean(f.iban && ibanProblem(f.iban))} onClick={() => save.mutate()}>
               Ruaj
             </Button>
           </div>
@@ -337,8 +338,16 @@ function AccountDialog({ clientId, value, onClose, onSaved }: { clientId: string
         <Input label="Emri" value={f.name ?? ''} placeholder={f.kind === 'cash' ? 'Arka' : 'p.sh. ProCredit – rrjedhëse'} onChange={(e) => setF({ ...f, name: e.target.value })} />
         {f.kind !== 'cash' && (
           <>
-            <Input label="Banka" value={f.bank_name ?? ''} onChange={(e) => setF({ ...f, bank_name: e.target.value })} />
-            <Input label="IBAN" value={f.iban ?? ''} onChange={(e) => setF({ ...f, iban: e.target.value.toUpperCase() })} />
+            <Select
+              label="Banka (regjistri i BQK-së)"
+              value={!f.bank_name ? '' : (KOSOVO_BANKS as readonly string[]).includes(f.bank_name) ? f.bank_name : '__other'}
+              onChange={(e) => setF({ ...f, bank_name: e.target.value === '__other' ? ' ' : e.target.value, name: f.name || (e.target.value !== '__other' ? e.target.value : f.name) })}
+              options={[{ value: '', label: 'Zgjidh bankën…' }, ...KOSOVO_BANKS.map((b) => ({ value: b, label: b })), { value: '__other', label: 'Tjetër (bankë jashtë Kosovës)…' }]}
+            />
+            <Input label="IBAN" value={f.iban ?? ''} placeholder="XK05 1212 0123 4567 8906" error={f.iban ? ibanProblem(f.iban) : null} onChange={(e) => setF({ ...f, iban: e.target.value.toUpperCase() })} onBlur={() => f.iban && !ibanProblem(f.iban) && setF({ ...f, iban: formatIban(f.iban) })} />
+            {f.bank_name !== undefined && f.bank_name !== null && f.bank_name !== '' && !(KOSOVO_BANKS as readonly string[]).includes(f.bank_name) && (
+              <Input label="Emri i bankës" value={f.bank_name.trim()} onChange={(e) => setF({ ...f, bank_name: e.target.value || ' ' })} />
+            )}
           </>
         )}
         <DecimalInput label="Gjendja fillestare (€)" value={f.opening_balance} decimals={2} onValue={(v) => setF({ ...f, opening_balance: v })} />

@@ -114,7 +114,7 @@ export function Frame({
             end={i.end}
             title={narrow ? i.label : undefined}
             className={({ isActive }) =>
-              cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px]', isActive && !client ? 'bg-brand-100 font-semibold text-brand-700' : 'text-[#344054] hover:bg-[#F2F4F7]', narrow && 'justify-center px-0')
+              cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px] font-semibold text-[#101828]', isActive && !client ? 'bg-[#E8EFFC]' : 'hover:bg-[#F2F4F7]', narrow && 'justify-center px-0')
             }
           >
             <i.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -146,10 +146,10 @@ export function Frame({
                     <button
                       type="button"
                       onClick={() => setClosed({ ...closed, [g.group]: open })}
-                      className="flex h-6 w-full items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8A94A6] hover:text-muted"
+                      className="flex h-7 w-full items-center gap-1 rounded-ctl px-2 text-[13px] font-bold text-[#101828] hover:bg-[#F2F4F7]"
                     >
                       <span className="flex-1 text-left">{g.group}</span>
-                      <ChevronDown className={cn('h-3 w-3', !open && '-rotate-90')} />
+                      <ChevronDown className={cn('h-3.5 w-3.5 text-[#667085]', !open && '-rotate-90')} />
                     </button>
                   )}
                   {open &&
@@ -160,7 +160,7 @@ export function Frame({
                         end
                         title={narrow ? `${g.group} · ${i.label}` : undefined}
                         className={() =>
-                          cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px]', active === i.key ? 'bg-brand-100 font-semibold text-brand-700' : 'text-[#344054] hover:bg-[#F2F4F7]', narrow && 'justify-center px-0')
+                          cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px] font-normal', !narrow && 'pl-4', active === i.key ? 'bg-[#E8EFFC] text-[#101828]' : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#101828]', narrow && 'justify-center px-0')
                         }
                       >
                         <i.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />

@@ -15,7 +15,8 @@ import { downloadCellSheets } from './reportApi'
 import { cancelLink, categoryLabel, deleteClient, docNet, fetchClientBooks, fetchDocs, PAY_STATUS_LABELS, requestLink, saveClient, setClientPeriod, type AccMe, type Client, type Doc, type DocKind } from './api'
 import { BankTab } from './BankTab'
 import { DashboardTab } from './DashboardTab'
-import { AssetsTab, CloseTab, CoaTab, JournalTab, LedgerTab, StatementsTab, TrialBalanceTab } from './BooksTabs'
+import { AssetsTab, CloseTab, CoaTab, JournalTab, LedgerTab, TrialBalanceTab } from './BooksTabs'
+import { StatementsTab } from './FinancialStatements'
 import { DebtsTab } from './DebtsTab'
 import { TaxesTab } from './TaxesTab'
 import { PayrollTab } from './PayrollTab'
@@ -34,10 +35,11 @@ import { WrTab } from './AtkFormsView'
 import { ComplianceTab } from './ComplianceTab'
 import { BrandCard } from './BrandCard'
 import { BillingTab } from './BillingTab'
+import { CompanyDocsTab } from './CompanyDocsTab'
 import { HrTab } from './HrTab'
 import { useHotkey } from './shortcuts'
 
-type TabKey = 'kontrolli' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
+type TabKey = 'kontrolli' | 'dokumentet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
 const TABS: { key: TabKey; label: string; kasaOnly?: boolean }[] = [
   { key: 'paneli', label: 'Paneli' },
   { key: 'pasqyra', label: 'Pasqyra' },
@@ -55,6 +57,7 @@ const TABS: { key: TabKey; label: string; kasaOnly?: boolean }[] = [
   { key: 'skanimi', label: 'Skanimi me AI' },
   { key: 'zyra', label: 'Zyra' },
   { key: 'arkiva', label: 'Arkiva' },
+  { key: 'dokumentet', label: 'Dokumentet e kompanisë' },
   { key: 'inventari', label: 'Inventari' },
   { key: 'konto', label: 'Plani kontabël' },
   { key: 'ditari', label: 'Ditari' },
@@ -178,7 +181,7 @@ export function ClientPage({ me }: { me: AccMe }) {
   }
 
   const toolbar =
-    ['klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi'].includes(tab.key) ? undefined : (
+    ['klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi', 'dokumentet'].includes(tab.key) ? undefined : (
       <>
         <PeriodPicker period={period} onChange={setPeriod} disableNext={isCurrent} />
         <Button variant="secondary" onClick={() => void exportAll()} disabled={!s} loading={exporting}>
@@ -267,6 +270,7 @@ export function ClientPage({ me }: { me: AccMe }) {
             {tab.key === 'asetet' && <AssetsTab client={client} />}
             {tab.key === 'mbyllja' && <CloseTab client={client} />}
             {tab.key === 'inventari' && <InventoryTab client={client} kasaLinked={client.link_status === 'approved'} />}
+            {tab.key === 'dokumentet' && <CompanyDocsTab client={client} canDelete={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'arkiva' && <ArchivePanel clientId={client.id} clientName={client.name} canBackup={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'zyra' && <ClientOfficeTab client={client} me={me} />}
             {tab.key === 'skanimi' && <ScanTab client={client} />}

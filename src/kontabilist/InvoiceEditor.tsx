@@ -10,6 +10,7 @@ import {
   computeInvoice,
   DOC_TYPE_LABELS,
   DuplicateInvoice,
+  fetchAccounts,
   fetchDocs,
   fetchPartners,
   PURCHASE_CATEGORIES,
@@ -21,6 +22,7 @@ import {
   type InvoiceInput,
 } from './api'
 import { EMPTY_PARTNER, PartnerDialog } from './PartnersTab'
+import { formatIban } from './banks'
 import { VAT_FLAG_LABELS, type VatFlag } from './vat'
 import { useHotkey } from './shortcuts'
 
@@ -104,6 +106,13 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
     queryFn: () => fetchDocs(clientId, kind, '2000-01-01', addDays(kosovoDateISO(), 366)),
     enabled: Boolean(value) && f.doc_type !== 'invoice' && kind !== 'proforma',
   })
+  // the company's bank accounts: the customer pays into the one chosen here (sales and proformas)
+  const accounts = useQuery({ queryKey: ['client', clientId, 'accounts'], queryFn: () => fetchAccounts(clientId), enabled: Boolean(value) && !purchase })
+  const banks = (accounts.data ?? []).filter((a) => a.kind === 'bank' && (a.active || a.id === f.pay_account_id))
+  useEffect(() => {
+    // a new invoice takes the first bank account
+    if (!f.id && f.pay_account_id === undefined && banks.length) setF((x) => ({ ...x, pay_account_id: banks[0].id }))
+  }, [banks.length, f.id, f.pay_account_id]) // eslint-disable-line react-hooks/exhaustive-deps
   const partnerOptions = (partners.data ?? []).filter((p) => p.active || p.id === f.partner_id).filter((p) => (purchase ? p.role !== 'customer' : p.role !== 'supplier'))
 
   const calc = useMemo(() => computeInvoice(f.lines, Boolean(f.export)), [f.lines, f.export])
@@ -409,6 +418,17 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
                   options={(Object.keys(VAT_FLAG_LABELS) as VatFlag[])
                     .filter((k) => (purchase ? ['none', 'reverse_charge', 'import', 'farmer'] : ['none', 'service_abroad', 'reverse_charge', 'exempt_credit']).includes(k))
                     .map((k) => ({ value: k, label: VAT_FLAG_LABELS[k] }))}
+                />
+              )}
+              {!purchase && (
+                <Select
+                  label="Llogaria bankare për pagesë (del në faturë)"
+                  value={f.pay_account_id ?? ''}
+                  onChange={(e) => setF({ ...f, pay_account_id: e.target.value || null })}
+                  options={[
+                    { value: '', label: banks.length ? 'Pa llogari bankare në faturë' : 'Shto llogari te “Arka dhe banka”' },
+                    ...banks.map((a) => ({ value: a.id, label: [a.bank_name?.trim() || a.name, a.iban && formatIban(a.iban)].filter(Boolean).join(' · ') })),
+                  ]}
                 />
               )}
               {!f.id && kind !== 'proforma' && f.doc_type !== 'credit_note' && (
