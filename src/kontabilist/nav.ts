@@ -38,6 +38,8 @@ export interface MenuItem {
   label: string
   icon: LucideIcon
   kasaOnly?: boolean
+  /** Only for a company registered for VAT (the menu drops it for the others). */
+  vatOnly?: boolean
   /** Extra words the global search matches (abbreviations, ATK form codes). */
   keywords?: string
 }
@@ -96,7 +98,7 @@ export const MENU: MenuGroup[] = [
     group: 'Tatimet – ATK',
     items: [
       { key: 'kontrolli', label: 'Kontrolli para dorëzimit', icon: ShieldCheck, keywords: 'validimi gabimet' },
-      { key: 'tvsh', label: 'Deklarata e TVSH-së', icon: Percent, keywords: 'tv formulari' },
+      { key: 'tvsh', label: 'Deklarata e TVSH-së', icon: Percent, keywords: 'tv formulari', vatOnly: true },
       { key: 'librat_atk', label: 'Libri i shitjes dhe blerjes', icon: BookOpen, keywords: 'lsh lb edi' },
       { key: 'wr', label: 'Formulari WR', icon: FileSpreadsheet, keywords: 'tatimi ne burim qira' },
       { key: 'tatimet', label: 'Tatimet e tjera dhe afatet', icon: CalendarDays, keywords: 'qs ql is il tremujor vjetor kalendari' },
@@ -137,6 +139,9 @@ export const OFFICE_NAV: { to: string; label: string; icon: LucideIcon; end?: bo
   { to: '/arkiva', label: 'Arkiva', icon: Archive },
   { to: '/zyra', label: 'Zyra dhe ekipi', icon: Users },
 ]
+
+/** Whether a menu page is shown for the company: Arka pages need the KontoSef link, the VAT return needs VAT registration. */
+export const menuShows = (i: MenuItem, c: { linked: boolean; vat: boolean }) => (!i.kasaOnly || c.linked) && (!i.vatOnly || c.vat)
 
 export function menuItem(key: string): { item: MenuItem; group: string } | null {
   for (const g of MENU) {

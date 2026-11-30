@@ -83,6 +83,7 @@ ATK kërkon që SEF të instalohet në pajisje, ta mbajë çelësin privat të s
   (kontroll: `scripts/books-preview.ts`); "Lista e pagave dhe kontributeve" (.xls) dhe "Formulari WR" (.xlsx) mbushen
   në kopje të shabllonëve origjinalë `public/atk/lista_pagave.xls`, `formulari_wr.xlsx` (`atkForms.ts`, `cfb.ts`; kontroll:
   `scripts/atk-forms-preview.ts`); HR: punonjësit, historiku, vijueshmëria, pushimet, kontrata/vendimi/raporti.
+- **Kontabilisti – fatura sipas TVSH-së (0061):** firma jo në TVSH lëshon "Faturë shitjeje pa TVSH" (pa nr. TVSH, norma, përmbledhje; shënimi "Shitësi nuk është i regjistruar për TVSH") dhe s'ka "Deklarata e TVSH-së" (`menuShows`); firma në TVSH lëshon "Faturë tatimore" sipas neneve 45/46 të Ligjit 05/L-037 (data e furnizimit/paradhënies, për çdo rresht baza-norma-TVSH, përmbledhja për normë, neni i lirimit 27/28/31–33, ngarkesa e kundërt neni 52). Statusi ruhet në dokument (`seller_vat`), logjika te `invoiceVat.ts`; kontroll: `scripts/invoice-a4-preview.tsx`.
 - Çdo shitje, rresht fature, termin dhe veprim ruan `worker_id`, që admini ta shohë punën për punëtor.
 - **Arkat (0051–0052):** biznesi paguan për çdo arkë të lidhur me ATK-në (licenca = numri i arkave). Me aprovim krijohet
   një arkë për njësi; arka shtesë kërkohet nga pronari për një njësi dhe e aktivizon admini i platformës. Çdo pajisje SEF

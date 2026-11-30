@@ -2,6 +2,7 @@
 //   npx tsx --tsconfig tsconfig.app.json scripts/invoice-selftest.ts
 import { amountWords, numberWords } from '../src/kontabilist/amountWords'
 import { formatIban, ibanProblem } from '../src/kontabilist/banks'
+import { invoiceTitle, isVatInvoice, legalRefText, vatInvoiceProblems, vatNotes } from '../src/kontabilist/invoiceVat'
 
 let failed = 0
 const eq = (got: string, want: string) => {
@@ -41,6 +42,25 @@ eq(String(ibanProblem('XK06 1212 0123 4567 8906')), 'Shifrat e kontrollit të IB
 eq(String(ibanProblem('XK05 1212 0123')), 'IBAN-i i Kosovës ka 20 shenja: XK dhe 18 shifra')
 eq(String(ibanProblem('DE89 3704 0044 0532 0130 00')), 'null')
 eq(formatIban('xk051212012345678906'), 'XK05 1212 0123 4567 8906')
+
+// The format by VAT status (Ligji 05/L-037, nenet 45/46; lirimet 27/28/31–33; ngarkesa e kundërt neni 52)
+const doc = { kind: 'sale', doc_type: 'invoice', export: false, vat_flag: 'none', vat_e: 0, vat_d: 0, net_e: 0, net_d: 0, amt_c: 0, amt_a: 0 }
+eq(String(isVatInvoice({ ...doc, amt_a: 50 }, false)), 'false')
+eq(String(isVatInvoice({ ...doc, amt_a: 50 }, true)), 'true')
+eq(String(isVatInvoice({ ...doc, amt_a: 50, seller_vat: false }, true)), 'false')
+eq(String(isVatInvoice({ ...doc, net_e: 100, vat_e: 18, seller_vat: false }, false)), 'true')
+eq(invoiceTitle(doc, false), 'Faturë shitjeje pa TVSH')
+eq(invoiceTitle(doc, true), 'Faturë tatimore')
+eq(invoiceTitle({ ...doc, kind: 'proforma' }, false), 'Proformë pa TVSH')
+eq(String(legalRefText('art27|1.8')), 'neni 27, paragrafi 1, nënparagrafi 1.8')
+eq(String(legalRefText('art31')), 'neni 31')
+eq(String(legalRefText('tjeter')), 'null')
+eq(vatNotes({ ...doc, amt_a: 40, vat_legal_ref: 'art27|1.8' }).join(' '), 'Furnizim i liruar nga TVSH-ja sipas Ligjit nr. 05/L-037 për TVSH-në, neni 27, paragrafi 1, nënparagrafi 1.8.')
+eq(vatNotes({ ...doc, amt_c: 300, export: true }).join(' '), 'Furnizim i liruar nga TVSH-ja sipas Ligjit nr. 05/L-037 për TVSH-në, neni 31.')
+eq(vatNotes({ ...doc, amt_c: 300, vat_flag: 'reverse_charge' }).join(' '), 'Ngarkesë e kundërt: TVSH-në e llogarit dhe e paguan blerësi (Ligji nr. 05/L-037 për TVSH-në, neni 52, paragrafi 1).')
+eq(String(vatNotes({ ...doc, net_e: 100, vat_e: 18 }).length), '0')
+eq(String(vatInvoiceProblems({ ...doc, amt_a: 40 }).length), '1')
+eq(String(vatInvoiceProblems({ ...doc, amt_a: 40, vat_legal_ref: 'art28' }).length), '0')
 
 if (failed) {
   console.error(`\n${failed} prova dështuan`)

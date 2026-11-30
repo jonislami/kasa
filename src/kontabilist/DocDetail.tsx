@@ -9,6 +9,7 @@ import { formatDay } from '@/features/accounting/api'
 import { A4Preview } from './A4Preview'
 import { useBrand } from './brand'
 import { InvoiceA4 } from './InvoiceA4'
+import { isVatInvoice } from './invoiceVat'
 import {
   categoryLabel,
   convertProforma,
@@ -127,6 +128,10 @@ export function DocDetailDialog({
     vat_flag: x.vat_flag ?? 'none',
     atk_category: x.atk_category ?? null,
     pay_account_id: x.pay_account_id ?? null,
+    supply_date: x.supply_date ?? null,
+    supply_kind: x.supply_kind ?? null,
+    vat_legal_ref: x.vat_legal_ref ?? null,
+    seller_vat: x.kind === 'purchase' ? null : isVatInvoice(x, client.vat_registered),
     lines: x.lines.map((l) => ({ description: l.description, unit: l.unit, quantity: l.quantity, unit_price: l.unit_price, discount_pct: l.discount_pct, vat_code: l.vat_code, category_code: l.category_code ?? null })),
     // amounts are stored with the sign of the document; the editor works with positive numbers
     net_e: Math.abs(x.net_e),

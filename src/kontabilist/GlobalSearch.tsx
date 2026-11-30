@@ -7,7 +7,7 @@ import { formatEUR } from '@/lib/money'
 import { supabase } from '@/lib/supabase'
 import { addMonths, formatDay, monthStart } from '@/features/accounting/api'
 import { fetchClients } from './api'
-import { MENU, OFFICE_NAV } from './nav'
+import { MENU, OFFICE_NAV, menuShows } from './nav'
 
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
@@ -70,7 +70,7 @@ function useDebounced<T>(v: T, ms: number): T {
  * Global search (Ctrl+K, or the box in the top bar): companies, pages and documents in one list, keyboard only.
  * A company opens on the page you are on (from one client's VAT return straight to the next one's).
  */
-export function GlobalSearch({ open, onClose, clientId, active, linked }: { open: boolean; onClose: () => void; clientId?: string; active?: string; linked: boolean }) {
+export function GlobalSearch({ open, onClose, clientId, active, linked, vat = true }: { open: boolean; onClose: () => void; clientId?: string; active?: string; linked: boolean; vat?: boolean }) {
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
@@ -103,7 +103,7 @@ export function GlobalSearch({ open, onClose, clientId, active, linked }: { open
           ...(clientId
             ? MENU.flatMap((g) =>
                 g.items
-                  .filter((i) => (!i.kasaOnly || linked) && match(fold(`${i.label} ${g.group} ${i.keywords ?? ''}`)))
+                  .filter((i) => menuShows(i, { linked, vat }) && match(fold(`${i.label} ${g.group} ${i.keywords ?? ''}`)))
                   .map((i) => ({ kind: 'page' as const, to: i.key === 'paneli' ? `/klient/${clientId}` : `/klient/${clientId}/${i.key}`, title: i.label, sub: g.group })),
               )
             : []),
@@ -122,7 +122,7 @@ export function GlobalSearch({ open, onClose, clientId, active, linked }: { open
       { label: 'Kompanitë', items: cs },
       { label: 'Dokumentet', items: ds },
     ].filter((g) => g.items.length)
-  }, [q, dq, clients.data, docs.data, clientId, linked, names])
+  }, [q, dq, clients.data, docs.data, clientId, linked, vat, names])
 
   const flat = groups.flatMap((g) => g.items)
   useEffect(() => setSel(0), [q])

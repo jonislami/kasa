@@ -7,7 +7,7 @@ import { LogoMark } from '@/components/Logo'
 import { cn } from '@/lib/cn'
 import type { AccMe, Client } from './api'
 import { GlobalSearch } from './GlobalSearch'
-import { MENU, OFFICE_NAV, menuItem } from './nav'
+import { MENU, OFFICE_NAV, menuItem, menuShows } from './nav'
 import { PasswordDialog } from './PasswordDialog'
 import { ShortcutsDialog } from './shortcuts'
 import { fetchOfficeProfile } from './work'
@@ -93,7 +93,7 @@ export function Frame({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const groups = useMemo(() => MENU.map((g) => ({ ...g, items: g.items.filter((i) => !i.kasaOnly || linked) })).filter((g) => g.items.length), [linked])
+  const groups = useMemo(() => MENU.map((g) => ({ ...g, items: g.items.filter((i) => menuShows(i, { linked, vat: Boolean(client?.vat_registered) })) })).filter((g) => g.items.length), [linked, client?.vat_registered])
   const here = active ? menuItem(active) : null
 
   const doSignOut = async () => {
@@ -260,7 +260,7 @@ export function Frame({
         </main>
       </div>
 
-      <GlobalSearch open={search} onClose={() => setSearch(false)} clientId={id} active={active} linked={linked} />
+      <GlobalSearch open={search} onClose={() => setSearch(false)} clientId={id} active={active} linked={linked} vat={Boolean(client?.vat_registered)} />
       {!onPassword && <PasswordDialog open={pw} onClose={() => setPw(false)} />}
       <ShortcutsDialog open={keys} onClose={() => setKeys(false)} />
     </div>

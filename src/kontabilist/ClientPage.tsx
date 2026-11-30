@@ -156,6 +156,8 @@ export function ClientPage({ me }: { me: AccMe }) {
 
   const tab = TABS.find((t) => t.key === (tabParam ?? 'paneli'))
   if (!tab || (tab.kasaOnly && books.data && !linked)) return <Navigate to={`/klient/${id}`} replace />
+  // the VAT return is only for a company registered for VAT (the menu hides it for the others)
+  if (tab.key === 'tvsh' && client && !client.vat_registered) return <Navigate to={`/klient/${id}/tatimet`} replace />
 
   const s = books.data?.summary
   const isCurrent = range.to >= kosovoDateISO()
