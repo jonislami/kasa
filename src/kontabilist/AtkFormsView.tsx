@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Download, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { Button, Card } from '@/components/ui'
 import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { cn } from '@/lib/cn'
@@ -91,7 +91,7 @@ export function WrTab({ client }: { client: Client }) {
 // ---------------------------------------------------------------------------
 // The sheet look: column letters, row numbers, rows 1–2 as in the template
 // ---------------------------------------------------------------------------
-function Sheet({ head, widths, children }: { head: FormHead[]; widths: number[]; children: React.ReactNode }) {
+function Sheet({ head, widths, children, actions }: { head: FormHead[]; widths: number[]; children: React.ReactNode; actions?: number }) {
   const cellB = 'border border-[#BFC7C2] px-1.5'
   return (
     <div className="w-full overflow-x-auto">
@@ -101,6 +101,7 @@ function Sheet({ head, widths, children }: { head: FormHead[]; widths: number[];
           {widths.map((w, i) => (
             <col key={i} style={{ width: w }} />
           ))}
+          {actions && <col style={{ width: actions }} />}
         </colgroup>
         <thead>
           <tr className="bg-[#F3F4F3] text-center text-[11px] text-muted">
@@ -110,6 +111,7 @@ function Sheet({ head, widths, children }: { head: FormHead[]; widths: number[];
                 {letter(i)}
               </th>
             ))}
+            {actions && <th className="sticky right-0 bg-white" />}
           </tr>
           <tr>
             <th className={cn(cellB, 'bg-[#F3F4F3] text-[11px] font-normal text-muted')}>1</th>
@@ -119,6 +121,7 @@ function Sheet({ head, widths, children }: { head: FormHead[]; widths: number[];
                 {h.note && <span className="block text-[10px] font-normal text-[#FF0000]">{h.note}</span>}
               </th>
             ))}
+            {actions && <th className="sticky right-0 bg-white" />}
           </tr>
           <tr>
             <th className={cn(cellB, 'bg-[#F3F4F3] text-[11px] font-normal text-muted')}>2</th>
@@ -127,6 +130,7 @@ function Sheet({ head, widths, children }: { head: FormHead[]; widths: number[];
                 {h.code}
               </th>
             ))}
+            {actions && <th className="sticky right-0 bg-white" />}
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -247,27 +251,75 @@ function WrForm({ client, month }: { client: Client; month: string }) {
     queryFn: async () => (await fetchDocs(client.id, 'purchase', month, monthEnd(month))).filter((d) => d.category === 'rent'),
   })
   const [rows, setRows] = useState<WrRow[] | null>(null)
+  // rows being changed and not saved yet (by index); "Ruaj" on the row keeps it for the month
+  const [drafts, setDrafts] = useState<Record<number, WrRow>>({})
+  const [savedAt, setSavedAt] = useState<number | null>(null)
+  const [error, setError] = useState('')
   useEffect(() => {
-    const saved = localStorage.getItem(key)
-    setRows(saved ? (JSON.parse(saved) as WrRow[]) : null)
+    let saved: unknown = null
+    try {
+      saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+    } catch {
+      saved = null
+    }
+    setRows(Array.isArray(saved) ? (saved as WrRow[]) : null)
+    setDrafts({})
+    setSavedAt(null)
   }, [key])
   // nothing kept for the month yet: the rent invoices of the month
-  const shown = rows ?? buildWrRows(rent.data ?? [])
-  const update = (next: WrRow[]) => {
+  const stored = rows ?? buildWrRows(rent.data ?? [])
+  const shown = stored.map((r, i) => drafts[i] ?? r)
+  const persist = (next: WrRow[]) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      setError('Ndryshimet nuk u ruajtën: hapësira e shfletuesit është plot.')
+      return false
+    }
+    setError('')
     setRows(next)
-    localStorage.setItem(key, JSON.stringify(next))
+    return true
   }
-  const set = (i: number, p: Partial<WrRow>) => update(shown.map((r, k) => (k === i ? { ...r, ...p } : r)))
+  const edit = (i: number, p: Partial<WrRow>) => setDrafts((d) => ({ ...d, [i]: { ...(d[i] ?? stored[i]), ...p } }))
+  const saveRow = (i: number) => {
+    const draft = drafts[i]
+    if (!draft) return
+    if (!persist(stored.map((r, k) => (k === i ? draft : r)))) return
+    setDrafts(({ [i]: _done, ...rest }) => rest)
+    setSavedAt(i)
+    setTimeout(() => setSavedAt((s) => (s === i ? null : s)), 2500)
+  }
+  const saveAll = () => {
+    if (!Object.keys(drafts).length) return true
+    if (!persist(shown)) return false
+    setDrafts({})
+    return true
+  }
+  const addRow = () => persist([...stored, emptyWrRow()])
+  const removeRow = (i: number) => {
+    if (!persist(stored.filter((_, k) => k !== i))) return
+    setDrafts((d) => {
+      const next: Record<number, WrRow> = {}
+      for (const [k, r] of Object.entries(d)) {
+        const n = Number(k)
+        if (n < i) next[n] = r
+        else if (n > i) next[n - 1] = r
+      }
+      return next
+    })
+  }
   const reset = () => {
     localStorage.removeItem(key)
     setRows(null)
+    setDrafts({})
   }
-  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const issues = checkWrRows(shown)
+  const unsaved = Object.keys(drafts).length
 
   const save = async () => {
     setError('')
+    if (!saveAll()) return
     setBusy(true)
     try {
       await downloadAtkTemplate('formulari_wr.xlsx', `formulari-wr-${slug(client.name)}-${month.slice(0, 7)}.xlsx`, (t) => fillWrTemplate(t, shown), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -279,9 +331,17 @@ function WrForm({ client, month }: { client: Client; month: string }) {
   }
 
   const inp = 'h-7 w-full bg-transparent px-1 outline-none focus:bg-brand-100'
-  const text = (i: number, k: 'id_no' | 'name', v: string) => <input value={v} onChange={(e) => set(i, { [k]: e.target.value })} className={inp} />
-  const num = (v: number | null, onSet: (x: number | null) => void, placeholder?: string) => <NumInput value={v} placeholder={placeholder} onSave={onSet} className={cn(inp, 'text-right tabular-nums')} />
-  const amount = (i: number, k: NumKey) => num(shown[i][k] || null, (x) => set(i, { [k]: x ?? 0 }))
+  const enter = (i: number) => (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      saveRow(i)
+    }
+  }
+  const text = (i: number, k: 'id_no' | 'name', v: string) => <input value={v} onChange={(e) => edit(i, { [k]: e.target.value })} onKeyDown={enter(i)} className={inp} />
+  const num = (i: number, v: number | null, onSet: (x: number | null) => void, placeholder?: string) => (
+    <NumInput value={v} placeholder={placeholder} onSave={onSet} onEnter={() => saveRow(i)} className={cn(inp, 'text-right tabular-nums')} />
+  )
+  const amount = (i: number, k: NumKey) => num(i, shown[i][k] || null, (x) => edit(i, { [k]: x ?? 0 }))
 
   return (
     <Card className="overflow-hidden">
@@ -291,7 +351,7 @@ function WrForm({ client, month }: { client: Client; month: string }) {
           <p className="text-sm text-muted">Shablloni i ATK-së (.xlsx), {monthName(month)}. Qiraja merret nga faturat e blerjes "Qiraja"; plotëso m² dhe pagesat e tjera.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => update([...shown, emptyWrRow()])}>
+          <Button variant="secondary" onClick={addRow}>
             <Plus className="h-4 w-4" /> Rresht
           </Button>
           {rows && (
@@ -305,18 +365,23 @@ function WrForm({ client, month }: { client: Client; month: string }) {
         </div>
       </div>
       {error && <p className="mx-5 mb-4 rounded-ctl bg-warn-100 px-4 py-3 text-sm text-warn-700">{error}</p>}
+      {unsaved > 0 && (
+        <p className="mx-5 mb-4 rounded-ctl bg-amber-100 px-4 py-3 text-sm text-amber-700">
+          {unsaved === 1 ? '1 rresht ka ndryshime të paruajtura' : `${unsaved} rreshta kanë ndryshime të paruajtura`} – shtyp "Ruaj" në fund të rreshtit (ose Enter).
+        </p>
+      )}
       <Issues items={issues} />
       <div className="px-5 pb-5">
         {rent.isLoading && !rows ? (
           <p className="py-8 text-center text-muted">Duke ngarkuar…</p>
         ) : (
-          <Sheet head={WR_HEAD} widths={WR_WIDTHS}>
+          <Sheet head={WR_HEAD} widths={WR_WIDTHS} actions={96}>
             {shown.map((r, i) => (
-              <tr key={i} className="group">
+              <tr key={i} className={cn('group', drafts[i] && 'bg-amber-100/50')}>
                 {rowNo(i + 3)}
                 <td className={cn(cellC, 'text-center tabular-nums')}>
                   <span className="group-hover:hidden">{i + 1}</span>
-                  <button type="button" aria-label="Fshi rreshtin" className="hidden text-warn-700 group-hover:inline" onClick={() => update(shown.filter((_, k) => k !== i))}>
+                  <button type="button" aria-label="Fshi rreshtin" className="hidden text-warn-700 group-hover:inline" onClick={() => removeRow(i)}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </td>
@@ -325,16 +390,16 @@ function WrForm({ client, month }: { client: Client; month: string }) {
                 <td className={cn(cellC, 'p-0')}>{amount(i, 'interest')}</td>
                 <td className={cn(cellC, 'p-0')}>{amount(i, 'royalties')}</td>
                 <td className={cn(cellC, 'p-0')}>{amount(i, 'lottery')}</td>
-                <td className={cn(cellC, 'p-0')}>{num(r.tmb, (x) => set(i, { tmb: x }), wrTmb(r) ? n2(wrTmb(r)) : '')}</td>
+                <td className={cn(cellC, 'p-0')}>{num(i, r.tmb, (x) => edit(i, { tmb: x }), wrTmb(r) ? n2(wrTmb(r)) : '')}</td>
                 <td className={cn(cellC, 'p-0')}>{amount(i, 'rent')}</td>
                 <td className={cn(cellC, 'p-0')}>{amount(i, 'nonres_exempt')}</td>
                 <td className={cn(cellC, 'p-0')}>{amount(i, 'nonres_services')}</td>
-                <td className={cn(cellC, 'p-0')}>{num(r.tmb_nonres, (x) => set(i, { tmb_nonres: x }), wrTmbNonres(r) ? n2(wrTmbNonres(r)) : '')}</td>
+                <td className={cn(cellC, 'p-0')}>{num(i, r.tmb_nonres, (x) => edit(i, { tmb_nonres: x }), wrTmbNonres(r) ? n2(wrTmbNonres(r)) : '')}</td>
                 <td className={cn(cellC, 'p-0')}>{amount(i, 'special')}</td>
-                <td className={cn(cellC, 'p-0', r.rent > 0 && !r.area_m2 && 'bg-amber-100')}>{num(r.area_m2, (x) => set(i, { area_m2: x }))}</td>
-                <td className={cn(cellC, 'p-0', r.rent > 0 && !r.monthly_rent && 'bg-amber-100')}>{num(r.monthly_rent, (x) => set(i, { monthly_rent: x }))}</td>
+                <td className={cn(cellC, 'p-0', r.rent > 0 && !r.area_m2 && 'bg-amber-100')}>{num(i, r.area_m2, (x) => edit(i, { area_m2: x }))}</td>
+                <td className={cn(cellC, 'p-0', r.rent > 0 && !r.monthly_rent && 'bg-amber-100')}>{num(i, r.monthly_rent, (x) => edit(i, { monthly_rent: x }))}</td>
                 <td className={cn(cellC, 'p-0')}>
-                  <select value={r.country} onChange={(e) => set(i, { country: e.target.value })} className="h-7 w-full bg-transparent outline-none">
+                  <select value={r.country} onChange={(e) => edit(i, { country: e.target.value })} className="h-7 w-full bg-transparent outline-none">
                     {!WR_COUNTRIES.includes(r.country) && <option value={r.country}>{r.country || '—'}</option>}
                     {WR_COUNTRIES.map((c) => (
                       <option key={c} value={c}>
@@ -342,6 +407,21 @@ function WrForm({ client, month }: { client: Client; month: string }) {
                       </option>
                     ))}
                   </select>
+                </td>
+                <td className={cn('sticky right-0 whitespace-nowrap bg-white px-2', (drafts[i] || savedAt === i) && 'shadow-[-6px_0_8px_-6px_rgba(20,32,26,0.25)]')}>
+                  {drafts[i] ? (
+                    <button
+                      type="button"
+                      onClick={() => saveRow(i)}
+                      className="inline-flex h-7 items-center gap-1 rounded-[8px] bg-brand-600 px-2.5 text-[12px] font-semibold text-white hover:bg-brand-800"
+                    >
+                      <Save className="h-3.5 w-3.5" /> Ruaj
+                    </button>
+                  ) : savedAt === i ? (
+                    <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-600">
+                      <Check className="h-3.5 w-3.5" /> U ruajt
+                    </span>
+                  ) : null}
                 </td>
               </tr>
             ))}
@@ -356,7 +436,7 @@ function WrForm({ client, month }: { client: Client; month: string }) {
           </Sheet>
         )}
         <p className="mt-2 text-xs text-muted">
-          Kutia 7 = (4+5+6)×10% dhe 11 = (9+10)×5% llogariten vetë; shkruaj shumën kur zbatohet norma sipas METD. Ndryshimet ruhen në këtë kompjuter për muajin. Në skedar, shteti
+          Kutia 7 = (4+5+6)×10% dhe 11 = (9+10)×5% llogariten vetë; shkruaj shumën kur zbatohet norma sipas METD. Çdo rresht ruhet me "Ruaj" (ose Enter) në këtë kompjuter për muajin; "Shkarko" i ruan të gjitha. Në skedar, shteti
           zgjidhet nga lista origjinale (U4:U224).
         </p>
       </div>
@@ -364,19 +444,41 @@ function WrForm({ client, month }: { client: Client; month: string }) {
   )
 }
 
-function NumInput({ value, onSave, className, placeholder }: { value: number | null; onSave: (v: number | null) => void; className: string; placeholder?: string }) {
-  const [v, setV] = useState(value == null ? '' : formatDecimal(value, 0, false))
-  useEffect(() => setV(value == null ? '' : formatDecimal(value, 0, false)), [value])
+/** A number cell: every change reaches the row at once, so nothing waits for the cell to be left. */
+function NumInput({ value, onSave, onEnter, className, placeholder }: { value: number | null; onSave: (v: number | null) => void; onEnter?: () => void; className: string; placeholder?: string }) {
+  const show = (x: number | null) => (x == null ? '' : formatDecimal(x, 0, false))
+  const [v, setV] = useState(show(value))
+  // the value this cell sent last: when it comes back the text stays as typed ("12," is not cut to "12")
+  const sent = useRef<number | null | undefined>(undefined)
+  useEffect(() => {
+    if (sent.current !== undefined && sent.current === value) return
+    sent.current = undefined
+    setV(show(value))
+  }, [value])
+  const parse = (t: string) => (t.trim() === '' ? null : Math.round(parseDecimal(t) * 100) / 100)
   return (
     <input
       inputMode="decimal"
       value={v}
       placeholder={placeholder}
-      onChange={(e) => setV(e.target.value)}
+      onChange={(e) => {
+        const t = e.target.value
+        setV(t)
+        const x = parse(t)
+        if (x !== value) {
+          sent.current = x
+          onSave(x)
+        }
+      }}
       onBlur={() => {
-        const x = v.trim() === '' ? null : parseDecimal(v)
-        if (x != null && !Number.isFinite(x)) return setV(value == null ? '' : formatDecimal(value, 0, false))
-        if (x !== value) onSave(x == null ? null : Math.round(x * 100) / 100)
+        sent.current = undefined
+        setV(show(value))
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          onEnter?.()
+        }
       }}
       className={className}
     />
