@@ -396,6 +396,13 @@ export interface Doc {
   atk_category?: string | null
   /** The company's bank account the customer pays into (0060). */
   pay_account_id?: string | null
+  /** Was the company registered for VAT when the document was issued (0061). */
+  seller_vat?: boolean | null
+  /** Date of the supply or of the advance received, when it differs from the date of issue (0061). */
+  supply_date?: string | null
+  supply_kind?: 'supply' | 'advance' | null
+  /** Provision of the VAT law for an exempt supply, "art27|1.8" (0061). */
+  vat_legal_ref?: string | null
   /** From acc_doc_balances (0016); before the migration: derived from `payment`. */
   paid: number
   credited: number
@@ -513,6 +520,12 @@ export interface InvoiceInput {
   vat_flag?: 'none' | 'service_abroad' | 'reverse_charge' | 'exempt_credit' | 'import' | 'farmer'
   /** ATK category of the document ("Kategoritë e mallrave dhe shërbimeve", 0032). */
   atk_category?: string | null
+  /** Sales: date of supply / advance and the legal provision of an exemption (0061). */
+  supply_date?: string | null
+  supply_kind?: 'supply' | 'advance' | null
+  vat_legal_ref?: string | null
+  /** Shown only (not sent): the VAT status the document was issued with. */
+  seller_vat?: boolean | null
   /** The company's bank account the customer pays into (sales, proformas; 0060). */
   pay_account_id?: string | null
 }
@@ -520,7 +533,8 @@ export interface InvoiceInput {
 export class DuplicateInvoice extends Error {}
 
 export async function saveInvoice(clientId: string, inv: InvoiceInput): Promise<{ id: string; doc_no: string }> {
-  const { data, error } = await supabase.rpc('acc_save_invoice', { p: { ...inv, client_id: clientId } })
+  const { seller_vat: _shown, ...sent } = inv
+  const { data, error } = await supabase.rpc('acc_save_invoice', { p: { ...sent, client_id: clientId } })
   if (error) {
     if (error.code === '23505' && (error.hint === 'duplicate' || /regjistruar tashmë/.test(error.message))) throw new DuplicateInvoice(error.message)
     if (['PGRST202', '42883'].includes(error.code ?? '')) throw new Error('Kjo pjesë kërkon migrimin supabase/migrations/0016_acc_invoices.sql në Supabase.')
@@ -535,6 +549,14 @@ export async function saveInvoice(clientId: string, inv: InvoiceInput): Promise<
   if (inv.pay_account_id !== undefined && inv.kind !== 'purchase') {
     const a = await supabase.rpc('acc_set_doc_account', { p_doc: r.id, p_account: inv.pay_account_id })
     if (a.error && !['PGRST202', '42883', '42703'].includes(a.error.code ?? '')) fail(a.error)
+  }
+  // date of supply / advance and the provision of an exemption (0061); before the migration the invoice is saved without them
+  if (inv.kind !== 'purchase' && (inv.supply_date !== undefined || inv.vat_legal_ref !== undefined)) {
+    const v = await supabase.rpc('acc_set_doc_vat_details', {
+      p_doc: r.id,
+      p: { supply_date: inv.supply_date ?? null, supply_kind: inv.supply_kind ?? null, vat_legal_ref: inv.vat_legal_ref ?? null },
+    })
+    if (v.error && !['PGRST202', '42883', '42703'].includes(v.error.code ?? '')) fail(v.error)
   }
   // ATK categories (0032): of the document and of each line (the database numbers the lines as sent, from 1)
   const kept = inv.lines

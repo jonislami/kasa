@@ -25,6 +25,7 @@ import { EMPTY_PARTNER, PartnerDialog } from './PartnersTab'
 import { formatIban } from './banks'
 import { VAT_FLAG_LABELS, type VatFlag } from './vat'
 import { useHotkey } from './shortcuts'
+import { EXEMPT_ARTICLES, joinLegalRef, NON_VAT_NOTE, parseLegalRef, vatInvoiceProblems } from './invoiceVat'
 
 const VAT_OPTIONS: { value: VatCode; label: string }[] = [
   { value: 'E', label: '18%' },
@@ -85,7 +86,20 @@ function rememberCategory(clientId: string, kind: string, partnerId: string, c: 
   }
 }
 
-export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId: string; value: InvoiceInput | null; onClose: () => void; onSaved: (id: string, docNo: string) => void }) {
+export function InvoiceEditor({
+  clientId,
+  companyVat = true,
+  value,
+  onClose,
+  onSaved,
+}: {
+  clientId: string
+  /** The company is registered for VAT: its sales invoices are VAT invoices; otherwise "Faturë shitjeje pa TVSH". */
+  companyVat?: boolean
+  value: InvoiceInput | null
+  onClose: () => void
+  onSaved: (id: string, docNo: string) => void
+}) {
   const qc = useQueryClient()
   const [f, setF] = useState<InvoiceInput>(() => value ?? newInvoice('sale'))
   const [mode, setMode] = useState<'lines' | 'amounts'>('lines')
@@ -100,6 +114,9 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
 
   const kind = f.kind
   const purchase = kind === 'purchase'
+  // a sale of a company outside VAT: no rates, no VAT – the price is the price (code A in the books)
+  const noVat = !purchase && !(f.id ? (f.seller_vat ?? companyVat) : companyVat)
+  const legal = parseLegalRef(f.vat_legal_ref)
   const partners = useQuery({ queryKey: ['client', clientId, 'partners'], queryFn: () => fetchPartners(clientId), enabled: Boolean(value) })
   const originals = useQuery({
     queryKey: ['client', clientId, 'originals', kind],
@@ -115,21 +132,35 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
   }, [banks.length, f.id, f.pay_account_id]) // eslint-disable-line react-hooks/exhaustive-deps
   const partnerOptions = (partners.data ?? []).filter((p) => p.active || p.id === f.partner_id).filter((p) => (purchase ? p.role !== 'customer' : p.role !== 'supplier'))
 
-  const calc = useMemo(() => computeInvoice(f.lines, Boolean(f.export)), [f.lines, f.export])
+  const calc = useMemo(() => computeInvoice(noVat ? f.lines.map((l) => ({ ...l, vat_code: 'A' as VatCode })) : f.lines, Boolean(f.export) && !noVat), [f.lines, f.export, noVat])
   const catOptions = categoryOptions()
   const amounts = mode === 'lines' ? calc : (() => {
     const r = { net_e: f.net_e ?? 0, vat_e: f.vat_e ?? 0, net_d: f.net_d ?? 0, vat_d: f.vat_d ?? 0, amt_c: f.amt_c ?? 0, amt_a: f.amt_a ?? 0 }
     return { ...r, discount: 0, total: Math.round((r.net_e + r.vat_e + r.net_d + r.vat_d + r.amt_c + r.amt_a) * 100) / 100 }
   })()
 
+  const problems = !purchase && !noVat ? vatInvoiceProblems({ ...amounts, kind, export: f.export, vat_flag: f.vat_flag, vat_legal_ref: f.vat_legal_ref }) : []
+
   const save = useMutation({
-    mutationFn: (force: boolean) =>
-      saveInvoice(clientId, {
+    mutationFn: (force: boolean) => {
+      const lines = mode === 'lines' ? f.lines.filter((l) => l.description.trim() || l.unit_price) : []
+      if (noVat)
+        return saveInvoice(clientId, {
+          ...f,
+          export: false,
+          vat_flag: f.vat_flag && f.vat_flag !== 'none' ? 'none' : f.vat_flag,
+          vat_legal_ref: f.id ? null : undefined,
+          lines: lines.map((l) => ({ ...l, vat_code: 'A' as VatCode })),
+          ...(mode === 'lines' ? {} : { net_e: 0, vat_e: 0, net_d: 0, vat_d: 0, amt_c: 0, amt_a: f.amt_a }),
+          force,
+        })
+      return saveInvoice(clientId, {
         ...f,
-        lines: mode === 'lines' ? f.lines.filter((l) => l.description.trim() || l.unit_price) : [],
+        lines,
         ...(mode === 'lines' ? {} : { net_e: f.net_e, vat_e: f.vat_e, net_d: f.net_d, vat_d: f.vat_d, amt_c: f.amt_c, amt_a: f.amt_a }),
         force,
-      }),
+      })
+    },
     onSuccess: (r) => {
       if (f.partner_id) rememberCategory(clientId, kind, f.partner_id, f.category)
       void qc.invalidateQueries({ queryKey: ['client', clientId] })
@@ -156,7 +187,9 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
     />
   )
 
-  const title = (f.id ? 'Ndrysho ' : '') + (kind === 'proforma' ? 'Proformë' : f.doc_type !== 'invoice' ? DOC_TYPE_LABELS[f.doc_type] : purchase ? 'Faturë blerjeje / shpenzim' : 'Faturë shitjeje')
+  const title =
+    (f.id ? 'Ndrysho ' : '') +
+    (kind === 'proforma' ? (noVat ? 'Proformë pa TVSH' : 'Proformë') : f.doc_type !== 'invoice' ? DOC_TYPE_LABELS[f.doc_type] : purchase ? 'Faturë blerjeje / shpenzim' : noVat ? 'Faturë shitjeje pa TVSH' : 'Faturë tatimore (me TVSH)')
 
   return (
     <>
@@ -164,7 +197,7 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
         open={Boolean(value)}
         onClose={onClose}
         title={title}
-        subtitle={f.id ? f.doc_no ?? undefined : purchase ? 'Nga fatura e furnitorit' : 'Numri jepet vetë kur ruhet (mund ta shkruash edhe ti)'}
+        subtitle={f.id ? f.doc_no ?? undefined : purchase ? 'Nga fatura e furnitorit' : noVat ? `${NON_VAT_NOTE} Numri jepet vetë kur ruhet.` : 'Numri jepet vetë kur ruhet (mund ta shkruash edhe ti)'}
         width="md:max-w-[1040px]"
         footer={
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -212,6 +245,25 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
             </div>
             <Input label={purchase ? 'Nr. i faturës (furnitorit)' : 'Numri'} value={f.doc_no ?? ''} placeholder={purchase ? '' : 'automatik'} onChange={(e) => setF({ ...f, doc_no: e.target.value })} />
           </div>
+
+          {!purchase && !noVat && (
+            <div className="grid gap-3 md:grid-cols-4">
+              <Select
+                label="Data e furnizimit"
+                value={f.supply_date ? f.supply_kind ?? 'supply' : 'same'}
+                onChange={(e) => {
+                  const k = e.target.value
+                  setF({ ...f, supply_kind: k === 'same' ? null : (k as 'supply' | 'advance'), supply_date: k === 'same' ? null : f.supply_date || f.doc_date })
+                }}
+                options={[
+                  { value: 'same', label: 'E njëjtë me datën e lëshimit' },
+                  { value: 'supply', label: 'Furnizimi u bë më…' },
+                  { value: 'advance', label: 'Paradhënia u pranua më…' },
+                ]}
+              />
+              {f.supply_date && <Input label={f.supply_kind === 'advance' ? 'Data e paradhënies' : 'Data e furnizimit'} type="date" value={f.supply_date} onChange={(e) => setF({ ...f, supply_date: e.target.value || null })} />}
+            </div>
+          )}
 
           {f.doc_type !== 'invoice' && (
             <Select
@@ -301,7 +353,7 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
               ]}
             />
             <div className="flex flex-wrap gap-4 text-[15px]">
-              {!purchase && (
+              {!purchase && !noVat && (
                 <label className="flex items-center gap-2">
                   <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={Boolean(f.export)} onChange={(e) => setF({ ...f, export: e.target.checked })} />
                   Eksport (0%)
@@ -324,9 +376,9 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
                     <th className="px-3 py-2">Përshkrimi</th>
                     <th className="w-[110px] px-2">Njësia</th>
                     <th className="w-[90px] px-2 text-right">Sasia</th>
-                    <th className="w-[120px] px-2 text-right">Çmimi pa TVSH</th>
+                    <th className="w-[120px] px-2 text-right">{noVat ? 'Çmimi' : 'Çmimi pa TVSH'}</th>
                     <th className="w-[80px] px-2 text-right">Zbritje %</th>
-                    <th className="w-[110px] px-2">TVSH</th>
+                    {!noVat && <th className="w-[110px] px-2">TVSH</th>}
                     <th className="w-[110px] px-2 text-right">Vlera</th>
                     <th className="w-[44px]" />
                   </tr>
@@ -368,15 +420,17 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
                       <td className="px-1">
                         <DecimalInput bare className="h-10 w-full rounded-lg border border-field px-2 text-right" allowNegative={false} value={l.discount_pct} onValue={(v) => setLine(i, { discount_pct: Math.min(100, v) })} />
                       </td>
-                      <td className="px-1">
-                        <select className="h-10 w-full rounded-lg border border-field bg-white px-2" value={f.export ? 'C' : l.vat_code} disabled={Boolean(f.export)} onChange={(e) => setLine(i, { vat_code: e.target.value as VatCode })}>
-                          {VAT_OPTIONS.map((o) => (
-                            <option key={o.value} value={o.value}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
+                      {!noVat && (
+                        <td className="px-1">
+                          <select className="h-10 w-full rounded-lg border border-field bg-white px-2" value={f.export ? 'C' : l.vat_code} disabled={Boolean(f.export)} onChange={(e) => setLine(i, { vat_code: e.target.value as VatCode })}>
+                            {VAT_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      )}
                       <td className="px-2 text-right tabular-nums">{formatEUR(calc.nets[i] ?? 0)}</td>
                       <td className="px-1 text-right">
                         <button type="button" aria-label="Hiq rreshtin" onClick={() => setF({ ...f, lines: f.lines.filter((_, j) => j !== i) })} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-warn-100 hover:text-warn-700">
@@ -388,11 +442,13 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
                 </tbody>
               </table>
               <div className="border-t border-line p-2">
-                <Button variant="ghost" size="sm" onClick={() => setF({ ...f, lines: [...f.lines, emptyLine(f.lines[f.lines.length - 1]?.vat_code ?? 'E')] })}>
+                <Button variant="ghost" size="sm" onClick={() => setF({ ...f, lines: [...f.lines, emptyLine(noVat ? 'A' : f.lines[f.lines.length - 1]?.vat_code ?? 'E')] })}>
                   <Plus className="h-4 w-4" /> Shto rresht
                 </Button>
               </div>
             </div>
+          ) : noVat ? (
+            <div className="grid gap-3 md:grid-cols-3">{amountField('amt_a', 'Shuma e faturës')}</div>
           ) : (
             <div className="grid gap-3 md:grid-cols-3">
               {amountField('net_e', 'Baza 18%', { key: 'vat_e', rate: 0.18 })}
@@ -410,7 +466,24 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
             <div className="flex flex-col gap-3">
               <Input label="Përshkrimi" value={f.description ?? ''} onChange={(e) => setF({ ...f, description: e.target.value })} />
               <Input label="Shënim në faturë" value={f.note ?? ''} placeholder="p.sh. kushtet e pagesës" onChange={(e) => setF({ ...f, note: e.target.value })} />
-              {kind !== 'proforma' && (
+              {!purchase && !noVat && (amounts.amt_a > 0 || amounts.amt_c > 0 || f.export) && f.vat_flag !== 'reverse_charge' && (
+                <div className="grid gap-3 md:grid-cols-[1fr_120px]">
+                  <Select
+                    label="Baza ligjore e lirimit (del në faturë)"
+                    value={legal.article}
+                    onChange={(e) => setF({ ...f, vat_legal_ref: joinLegalRef(e.target.value, legal.paragraph) })}
+                    options={[{ value: '', label: f.export ? 'Neni 31 – eksporti (vetë)' : '— zgjidh nenin e Ligjit 05/L-037 —' }, ...EXEMPT_ARTICLES.map((a) => ({ value: a.value, label: a.label }))]}
+                  />
+                  <Input
+                    label="Nënparagrafi"
+                    placeholder="p.sh. 1.8"
+                    value={legal.paragraph}
+                    disabled={!legal.article}
+                    onChange={(e) => setF({ ...f, vat_legal_ref: joinLegalRef(legal.article, e.target.value) })}
+                  />
+                </div>
+              )}
+              {kind !== 'proforma' && !noVat && (
                 <Select
                   label="Lloji për TVSH (formulari i ATK-së)"
                   value={f.vat_flag ?? 'none'}
@@ -453,7 +526,7 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
                 ['0%', amounts.amt_c],
                 ['E liruar', amounts.amt_a],
               ]
-                .filter(([, v]) => v)
+                .filter(([, v]) => v && !noVat)
                 .map(([l, v]) => (
                   <div key={l as string} className="flex justify-between py-0.5">
                     <span className="text-muted">{l}</span>
@@ -473,6 +546,18 @@ export function InvoiceEditor({ clientId, value, onClose, onSaved }: { clientId:
               </div>
             </div>
           </div>
+
+          {problems.map((p) => (
+            <div key={p} className="flex items-center gap-2 rounded-ctl bg-amber-100 px-4 py-3 text-sm text-amber-700">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {p}
+            </div>
+          ))}
+          {noVat && (
+            <p className="rounded-ctl bg-bg px-4 py-3 text-sm text-muted">
+              {NON_VAT_NOTE} Fatura del pa numër TVSH-je, pa norma dhe pa TVSH; në fund shënohet totali për pagesë.
+            </p>
+          )}
 
           {dupe && (
             <div className="flex flex-wrap items-center gap-3 rounded-ctl bg-amber-100 px-4 py-3 text-amber-700">

@@ -195,6 +195,7 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
 
       <InvoiceEditor
         clientId={clientId}
+        companyVat={client.vat_registered}
         value={edit}
         onClose={() => setEdit(null)}
         onSaved={(id) => {
