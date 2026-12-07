@@ -1,5 +1,7 @@
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { DateInput } from './DateInput'
+import { inputClass } from './inputClass'
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: ReactNode
@@ -9,9 +11,16 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   mono?: boolean
 }
 
-export const inputClass =
-  'w-full h-[44px] rounded-ctl border border-field bg-white px-3 text-ink shadow-card placeholder:text-[#98A2B3] transition-colors hover:border-[#B5BCC7] ' +
-  'focus:border-brand-600 focus:outline-none focus:ring-[3px] focus:ring-brand-600/15 disabled:bg-bg disabled:text-muted read-only:bg-[#F9FAFB]'
+export { inputClass }
+
+/**
+ * Day-first dates: a program that calls this once (Kontabilist) gets its <Input type="date" | "month"> as DateInput –
+ * "07.12.2026" whatever the system language – instead of the browser's own field. The till app keeps the native one.
+ */
+let dayFirstDates = false
+export function setDayFirstDates(on = true) {
+  dayFirstDates = on
+}
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   { label, hint, error, labelRight, mono, className, id, ...rest },
@@ -19,6 +28,31 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 ) {
   const autoId = useId()
   const inputId = id ?? autoId
+  if (dayFirstDates && (rest.type === 'date' || rest.type === 'month')) {
+    const { type, value, onChange, min, max, disabled, required, autoFocus, placeholder, name, title } = rest
+    return (
+      <DateInput
+        label={label}
+        hint={hint}
+        error={error}
+        labelRight={labelRight}
+        id={inputId}
+        className={className}
+        month={type === 'month'}
+        value={value}
+        onChange={onChange}
+        min={min}
+        max={max}
+        disabled={disabled}
+        required={required}
+        autoFocus={autoFocus}
+        placeholder={placeholder}
+        name={name}
+        title={title}
+        aria-label={rest['aria-label']}
+      />
+    )
+  }
   return (
     <div className="flex flex-col gap-1.5">
       {(label || labelRight) && (

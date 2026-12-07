@@ -2,6 +2,7 @@
 //   npx tsx --tsconfig tsconfig.app.json scripts/invoice-selftest.ts
 import { amountWords, numberWords } from '../src/kontabilist/amountWords'
 import { formatIban, ibanProblem } from '../src/kontabilist/banks'
+import { formatDayDate, parseDayDate, parseMonth } from '../src/components/ui/DateInput'
 import { invoiceTitle, isVatInvoice, legalRefText, vatInvoiceProblems, vatNotes } from '../src/kontabilist/invoiceVat'
 
 let failed = 0
@@ -61,6 +62,22 @@ eq(vatNotes({ ...doc, amt_c: 300, vat_flag: 'reverse_charge' }).join(' '), 'Ngar
 eq(String(vatNotes({ ...doc, net_e: 100, vat_e: 18 }).length), '0')
 eq(String(vatInvoiceProblems({ ...doc, amt_a: 40 }).length), '1')
 eq(String(vatInvoiceProblems({ ...doc, amt_a: 40, vat_legal_ref: 'art28' }).length), '0')
+
+// Dates typed and shown day.month.year
+eq(formatDayDate('2026-12-07'), '07.12.2026')
+eq(formatDayDate('2026-12'), '12.2026')
+eq(String(parseDayDate('7.12.2026')), '2026-12-07')
+eq(String(parseDayDate('07/12/2026')), '2026-12-07')
+eq(String(parseDayDate('7-12-26')), '2026-12-07')
+eq(String(parseDayDate('07122026')), '2026-12-07')
+eq(String(parseDayDate('2026-12-07')), '2026-12-07')
+eq(String(parseDayDate('31.02.2026')), 'null')
+eq(String(parseDayDate('29.02.2028')), '2028-02-29')
+eq(String(parseDayDate('12/2026')), 'null')
+eq(String(parseDayDate('')), '')
+eq(String(parseMonth('12.2026')), '2026-12')
+eq(String(parseMonth('3/26')), '2026-03')
+eq(String(parseMonth('13.2026')), 'null')
 
 if (failed) {
   console.error(`\n${failed} prova dështuan`)
