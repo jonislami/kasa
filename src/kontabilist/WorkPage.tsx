@@ -38,6 +38,7 @@ import {
 } from './work'
 import { fetchInbox } from './portal/api'
 import { EmailNotConfigured, sendNotify } from './notify'
+import { DEADLINE_LABEL, fetchVehicleAlerts } from './daily'
 
 type Tab = 'detyrat' | 'kerkesat'
 
@@ -50,6 +51,8 @@ export function WorkPage({ me }: { me: AccMe }) {
   const summary = useQuery({ queryKey: ['acc-work-summary'], queryFn: fetchWorkSummary })
   const s = summary.data
   const inbox = useQuery({ queryKey: ['acc-portal-inbox'], queryFn: fetchInbox, refetchInterval: 60_000 })
+  // deadlines of the companies' vehicles (0063): registration, insurance, inspection, service
+  const vehicles = useQuery({ queryKey: ['acc-vehicle-alerts'], queryFn: () => fetchVehicleAlerts(30), retry: false, staleTime: 5 * 60_000 })
   const tabs: [Tab, string, number | null][] = [
     ['detyrat', 'Detyrat', s?.my_tasks ?? null],
     ['kerkesat', 'Kërkesat për dokumente', s?.open_requests ?? null],
@@ -82,6 +85,27 @@ export function WorkPage({ me }: { me: AccMe }) {
                   )}
                 </li>
               ))}
+            </ul>
+          </Card>
+        )}
+        {(vehicles.data?.length ?? 0) > 0 && (
+          <Card className="mt-4 overflow-hidden">
+            <h2 className="px-5 pt-4 text-[15px] font-semibold">Afatet e automjeteve (30 ditë)</h2>
+            <ul className="mt-2 divide-y divide-line">
+              {vehicles.data!.map((a, i) => {
+                const late = a.what === 'service_km' ? (a.km_left ?? 0) <= 0 : Boolean(a.due && a.due < kosovoDateISO())
+                return (
+                  <li key={i} className="flex flex-wrap items-center gap-2 px-5 py-2.5">
+                    <button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => navigate(`/klient/${a.client_id}/automjetet`)}>
+                      {a.client_name} · <span className="font-mono">{a.plate}</span> {a.name && <span className="font-normal text-muted">{a.name}</span>}
+                    </button>
+                    <Badge tone={late ? 'warn' : 'amber'}>
+                      {DEADLINE_LABEL[a.what]}{' '}
+                      {a.what === 'service_km' ? ((a.km_left ?? 0) <= 0 ? 'ka kaluar' : `edhe ${new Intl.NumberFormat('de-DE').format(a.km_left ?? 0)} km`) : `${late ? 'skadoi' : 'skadon'} ${formatDay(a.due!)}`}
+                    </Badge>
+                  </li>
+                )
+              })}
             </ul>
           </Card>
         )}

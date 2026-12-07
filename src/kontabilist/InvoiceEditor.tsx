@@ -22,6 +22,7 @@ import {
   type InvoiceInput,
 } from './api'
 import { EMPTY_PARTNER, PartnerDialog } from './PartnersTab'
+import { ItemPicker, netPrice, useCatalog } from './ItemPicker'
 import { formatIban } from './banks'
 import { VAT_FLAG_LABELS, type VatFlag } from './vat'
 import { useHotkey } from './shortcuts'
@@ -134,6 +135,8 @@ export function InvoiceEditor({
 
   const calc = useMemo(() => computeInvoice(noVat ? f.lines.map((l) => ({ ...l, vat_code: 'A' as VatCode })) : f.lines, Boolean(f.export) && !noVat), [f.lines, f.export, noVat])
   const catOptions = categoryOptions()
+  // the registered items (inventory and, for a linked company, the till's products) to pick on sales lines
+  const catalog = useCatalog(clientId, Boolean(value) && !purchase && mode === 'lines')
   const amounts = mode === 'lines' ? calc : (() => {
     const r = { net_e: f.net_e ?? 0, vat_e: f.vat_e ?? 0, net_d: f.net_d ?? 0, vat_d: f.vat_d ?? 0, amt_c: f.amt_c ?? 0, amt_a: f.amt_a ?? 0 }
     return { ...r, discount: 0, total: Math.round((r.net_e + r.vat_e + r.net_d + r.vat_d + r.amt_c + r.amt_a) * 100) / 100 }
@@ -387,7 +390,23 @@ export function InvoiceEditor({
                   {f.lines.map((l, i) => (
                     <tr key={i} className="border-t border-line">
                       <td className="px-2 py-1.5">
-                        <input className="h-10 w-full rounded-lg border border-field px-2.5" value={l.description} placeholder="Produkti ose shërbimi" onChange={(e) => setLine(i, { description: e.target.value })} />
+                        {purchase ? (
+                          <input className="h-10 w-full rounded-lg border border-field px-2.5" value={l.description} placeholder="Produkti ose shërbimi" onChange={(e) => setLine(i, { description: e.target.value })} />
+                        ) : (
+                          <ItemPicker
+                            value={l.description}
+                            catalog={catalog}
+                            onText={(v) => setLine(i, { description: v })}
+                            onPick={(c) =>
+                              setLine(i, {
+                                description: c.name,
+                                unit: c.unit,
+                                unit_price: netPrice(c, noVat),
+                                ...(noVat || f.export ? {} : { vat_code: c.vat_code }),
+                              })
+                            }
+                          />
+                        )}
                         <select
                           aria-label="Kategoria ATK e rreshtit"
                           className="mt-1 h-8 w-full rounded-lg border border-field bg-white px-2 text-xs text-muted"

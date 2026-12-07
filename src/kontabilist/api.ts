@@ -802,13 +802,20 @@ export interface StatementRow {
   text: string | null
 }
 
-export async function fetchStatement(partnerId: string, from: string, to: string): Promise<{ partner: Partner; opening: number; rows: StatementRow[] }> {
+export async function fetchStatement(
+  partnerId: string,
+  from: string,
+  to: string,
+): Promise<{ partner: Partner; opening: number; opening_sale: number | null; opening_purchase: number | null; rows: StatementRow[] }> {
   const { data, error } = await supabase.rpc('acc_partner_statement', { p_partner: partnerId, p_from: from, p_to: to })
   if (error) fail(error)
   const r = data as Record<string, unknown>
   return {
     partner: r.partner as Partner,
     opening: n(r.opening),
+    // per side (0063); null before the migration
+    opening_sale: r.opening_sale == null ? null : n(r.opening_sale),
+    opening_purchase: r.opening_purchase == null ? null : n(r.opening_purchase),
     rows: ((r.rows as Record<string, unknown>[]) ?? []).map((x) => ({ ...(x as unknown as StatementRow), debit: n(x.debit), credit: n(x.credit) })),
   }
 }

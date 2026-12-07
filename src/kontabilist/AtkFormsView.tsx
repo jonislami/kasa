@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Download, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { Button, Card } from '@/components/ui'
 import { formatDecimal, parseDecimal } from '@/lib/decimal'
@@ -26,6 +26,7 @@ import {
   type YesNo,
 } from './atkForms'
 import { fetchEmployees, fetchPayroll } from './payroll'
+import { DailyNotMigrated, deleteWrMonth, fetchWrMonth, saveWrMonth } from './daily'
 
 const n2 = (v: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
 const slug = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()
@@ -246,38 +247,78 @@ type NumKey = 'interest' | 'royalties' | 'lottery' | 'rent' | 'nonres_exempt' | 
 
 function WrForm({ client, month }: { client: Client; month: string }) {
   const key = `kontabilist.wr.${client.id}.${month.slice(0, 7)}`
+  const qc = useQueryClient()
   const rent = useQuery({
     queryKey: ['client', client.id, 'wr-rent', month],
     queryFn: async () => (await fetchDocs(client.id, 'purchase', month, monthEnd(month))).filter((d) => d.category === 'rent'),
   })
+  // 0063: the rows of the month in the database; a month with nothing saved opens with the last saved month's rows
+  const db = useQuery({ queryKey: ['client', client.id, 'wr', month], queryFn: () => fetchWrMonth<WrRow>(client.id, month), retry: false })
+  const local = !db.isLoading && db.error instanceof DailyNotMigrated
   const [rows, setRows] = useState<WrRow[] | null>(null)
+  const [carried, setCarried] = useState<string | null>(null)
   // rows being changed and not saved yet (by index); "Ruaj" on the row keeps it for the month
   const [drafts, setDrafts] = useState<Record<number, WrRow>>({})
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
+    setDrafts({})
+    setSavedAt(null)
+    setError('')
     let saved: unknown = null
     try {
       saved = JSON.parse(localStorage.getItem(key) ?? 'null')
     } catch {
       saved = null
     }
-    setRows(Array.isArray(saved) ? (saved as WrRow[]) : null)
-    setDrafts({})
-    setSavedAt(null)
-  }, [key])
-  // nothing kept for the month yet: the rent invoices of the month
-  const stored = rows ?? buildWrRows(rent.data ?? [])
+    const kept = Array.isArray(saved) ? (saved as WrRow[]) : null
+    if (db.isLoading) return
+    if (db.data?.saved && db.data.rows) {
+      setRows(db.data.rows)
+      setCarried(null)
+    } else if (kept) {
+      // kept on this computer before the rows went to the database
+      setRows(kept)
+      setCarried(null)
+    } else if (db.data?.carried_from && db.data.rows) {
+      setRows(db.data.rows.map((r) => ({ ...emptyWrRow(), ...r })))
+      setCarried(db.data.carried_from)
+    } else {
+      setRows(null)
+      setCarried(null)
+    }
+  }, [key, db.isLoading, db.data])
+  // nothing kept for the month yet: the rent invoices of the month; carried rows get this month's new landlords too
+  const fromInvoices = buildWrRows(rent.data ?? [])
+  const stored = rows
+    ? carried
+      ? [...rows, ...fromInvoices.filter((x) => !rows.some((r) => (r.id_no && r.id_no === x.id_no) || (!r.id_no && r.name.toLowerCase() === x.name.toLowerCase())))]
+      : rows
+    : fromInvoices
   const shown = stored.map((r, i) => drafts[i] ?? r)
   const persist = (next: WrRow[]) => {
-    try {
-      localStorage.setItem(key, JSON.stringify(next))
-    } catch {
-      setError('Ndryshimet nuk u ruajtën: hapësira e shfletuesit është plot.')
-      return false
-    }
     setError('')
+    if (local) {
+      try {
+        localStorage.setItem(key, JSON.stringify(next))
+      } catch {
+        setError('Ndryshimet nuk u ruajtën: hapësira e shfletuesit është plot.')
+        return false
+      }
+    } else {
+      void saveWrMonth(client.id, month, next)
+        .then(() => {
+          try {
+            localStorage.removeItem(key)
+          } catch {
+            /* storage unavailable */
+          }
+          void qc.invalidateQueries({ queryKey: ['client', client.id, 'wr'] })
+        })
+        .catch((e: Error) => setError(`Ndryshimet nuk u ruajtën: ${e.message}`))
+    }
     setRows(next)
+    setCarried(null)
     return true
   }
   const edit = (i: number, p: Partial<WrRow>) => setDrafts((d) => ({ ...d, [i]: { ...(d[i] ?? stored[i]), ...p } }))
@@ -290,7 +331,7 @@ function WrForm({ client, month }: { client: Client; month: string }) {
     setTimeout(() => setSavedAt((s) => (s === i ? null : s)), 2500)
   }
   const saveAll = () => {
-    if (!Object.keys(drafts).length) return true
+    if (!Object.keys(drafts).length && !carried) return true
     if (!persist(shown)) return false
     setDrafts({})
     return true
@@ -309,8 +350,14 @@ function WrForm({ client, month }: { client: Client; month: string }) {
     })
   }
   const reset = () => {
-    localStorage.removeItem(key)
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      /* storage unavailable */
+    }
+    if (!local) void deleteWrMonth(client.id, month).then(() => qc.invalidateQueries({ queryKey: ['client', client.id, 'wr'] }))
     setRows(null)
+    setCarried(null)
     setDrafts({})
   }
   const [busy, setBusy] = useState(false)
@@ -354,9 +401,14 @@ function WrForm({ client, month }: { client: Client; month: string }) {
           <Button variant="secondary" onClick={addRow}>
             <Plus className="h-4 w-4" /> Rresht
           </Button>
+          {carried && (
+            <Button variant="secondary" onClick={() => saveAll()}>
+              <Save className="h-4 w-4" /> Ruaj për {monthName(month)}
+            </Button>
+          )}
           {rows && (
             <Button variant="secondary" onClick={reset}>
-              <RotateCcw className="h-4 w-4" /> Nga faturat
+              <RotateCcw className="h-4 w-4" /> {carried ? 'Fillo nga faturat' : 'Nga faturat'}
             </Button>
           )}
           <Button onClick={() => void save()} loading={busy} disabled={!shown.length}>
@@ -365,6 +417,16 @@ function WrForm({ client, month }: { client: Client; month: string }) {
         </div>
       </div>
       {error && <p className="mx-5 mb-4 rounded-ctl bg-warn-100 px-4 py-3 text-sm text-warn-700">{error}</p>}
+      {carried && (
+        <p className="mx-5 mb-4 rounded-ctl bg-brand-100 px-4 py-3 text-sm text-brand-600">
+          Rreshtat u bartën nga {monthName(carried)}. Përditësoni vlerat e këtij muaji, shtoni ose hiqni rreshta dhe ruajeni – ndryshimet vlejnë vetëm për {monthName(month)}.
+        </p>
+      )}
+      {local && (
+        <p className="mx-5 mb-4 rounded-ctl bg-amber-100 px-4 py-3 text-sm text-amber-700">
+          Rreshtat ruhen vetëm në këtë kompjuter derisa të vendoset migrimi 0063 në Supabase (pastaj bartën edhe nga muaji në muaj).
+        </p>
+      )}
       {unsaved > 0 && (
         <p className="mx-5 mb-4 rounded-ctl bg-amber-100 px-4 py-3 text-sm text-amber-700">
           {unsaved === 1 ? '1 rresht ka ndryshime të paruajtura' : `${unsaved} rreshta kanë ndryshime të paruajtura`} – shtyp "Ruaj" në fund të rreshtit (ose Enter).
@@ -372,7 +434,7 @@ function WrForm({ client, month }: { client: Client; month: string }) {
       )}
       <Issues items={issues} />
       <div className="px-5 pb-5">
-        {rent.isLoading && !rows ? (
+        {(rent.isLoading || db.isLoading) && !rows ? (
           <p className="py-8 text-center text-muted">Duke ngarkuar…</p>
         ) : (
           <Sheet head={WR_HEAD} widths={WR_WIDTHS} actions={96}>
