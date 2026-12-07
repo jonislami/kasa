@@ -122,6 +122,7 @@ const SR: Record<string, string> = {
   'Puna ime sot': 'Moj rad danas',
   Printeri: 'Štampač',
   'Mbyll ditën': 'Zatvori dan',
+  'Ndërro punëtorin': 'Promeni radnika',
   Sinkronizo: 'Sinhronizuj',
   'U sinkronizua': 'Sinhronizovano',
   'Sinkronizimi dështoi – kontrollo internetin': 'Sinhronizacija nije uspela – proveri internet',

@@ -23,6 +23,7 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   sef_update: { label: 'Përditësim i programit', tone: 'info' },
   ecoupon_sent: { label: 'e-kupon i dërguar', tone: 'info' },
   pin_login: { label: 'Hyrje me PIN', tone: 'neutral' },
+  worker_switch: { label: 'Ndërrim punëtori', tone: 'neutral' },
   login_failed: { label: 'Hyrje e dështuar', tone: 'warn' },
   sale: { label: 'Shitje', tone: 'success' },
   void: { label: 'Anulim', tone: 'warn' },
