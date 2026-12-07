@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Camera, Download, ExternalLink, FileText, Lock, Pencil, Trash2, Upload } from 'lucide-react'
+import { Camera, Download, ExternalLink, FileText, Lock, Pencil, Search, Trash2, Upload, X } from 'lucide-react'
 import { Badge, Button, DateInput, Dialog, Input, Select } from '@/components/ui'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/cn'
@@ -25,6 +25,11 @@ import {
 } from './daily'
 
 export type OfficeRole = 'admin' | 'accountant' | 'assistant'
+const fold = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
 const day = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`
 const size = (b: number | null) => (b == null ? '' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`)
 /** The access levels a role may give (nobody locks a file away from themselves). */
@@ -70,6 +75,8 @@ export function EmployeeDossierDialog({ client, employee, role, photoUrl, onClos
   const [adding, setAdding] = useState(false)
   const [edit, setEdit] = useState<EmployeeFile | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState<EmpFileCategory | ''>('')
   const refresh = () => void qc.invalidateQueries({ queryKey: ['employee-files', employee?.id] })
   const photo = useMutation({
     mutationFn: (file: File | null) => setEmployeePhoto(client.id, employee!.id, file),
@@ -87,7 +94,17 @@ export function EmployeeDossierDialog({ client, employee, role, photoUrl, onClos
       setError((e as Error).message)
     }
   }
-  const groups = (Object.keys(EMP_FILE_CATEGORIES) as EmpFileCategory[]).map((c) => [c, (files.data ?? []).filter((f) => f.category === c)] as const).filter(([, l]) => l.length)
+  // search: every word in the name, file name, note, category, date (dd.mm.yyyy or yyyy) or access
+  const words = fold(q.trim()).split(/\s+/).filter(Boolean)
+  const hit = (f: EmployeeFile) => {
+    if (cat && f.category !== cat) return false
+    if (!words.length) return true
+    const text = fold([f.name, f.file_name, f.note, EMP_FILE_CATEGORIES[f.category], f.doc_date && day(f.doc_date), f.doc_date, FILE_ACCESS[f.access]].filter(Boolean).join(' '))
+    return words.every((w) => text.includes(w))
+  }
+  const found = (files.data ?? []).filter(hit)
+  const filtering = Boolean(words.length || cat)
+  const groups = (Object.keys(EMP_FILE_CATEGORIES) as EmpFileCategory[]).map((c) => [c, found.filter((f) => f.category === c)] as const).filter(([, l]) => l.length)
   const notMigrated = files.error instanceof DailyNotMigrated
   return (
     <>
@@ -142,8 +159,47 @@ export function EmployeeDossierDialog({ client, employee, role, photoUrl, onClos
               />
             </div>
 
+            {(files.data?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[220px] flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                  <input
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="Kërko dokumentin: emri, skedari, data, shënimi…"
+                    className="h-11 w-full rounded-ctl border border-field pl-9 pr-9 text-[16px] md:text-sm"
+                    autoFocus
+                  />
+                  {q && (
+                    <button type="button" title="Pastro" onClick={() => setQ('')} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-bg">
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <select value={cat} onChange={(e) => setCat(e.target.value as EmpFileCategory | '')} className="h-11 rounded-ctl border border-field bg-white px-3 text-[16px] md:text-sm">
+                  <option value="">Të gjitha kategoritë</option>
+                  {(Object.keys(EMP_FILE_CATEGORIES) as EmpFileCategory[]).map((c) => (
+                    <option key={c} value={c}>
+                      {EMP_FILE_CATEGORIES[c]} ({(files.data ?? []).filter((f) => f.category === c).length})
+                    </option>
+                  ))}
+                </select>
+                {filtering && (
+                  <span className="text-sm text-muted">
+                    {found.length} nga {files.data?.length}
+                  </span>
+                )}
+              </div>
+            )}
             {files.isLoading ? (
               <p className="py-6 text-center text-muted">Duke ngarkuar…</p>
+            ) : filtering && !found.length ? (
+              <p className="rounded-card border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
+                Asnjë dokument për këtë kërkim.{' '}
+                <button type="button" className="font-medium text-brand-600 hover:underline" onClick={() => (setQ(''), setCat(''))}>
+                  Pastro kërkimin
+                </button>
+              </p>
             ) : !groups.length ? (
               <p className="rounded-card border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
                 Dosja është bosh. Ngarko kontratën e punës, anekset, certifikatat, vendimet e pushimit…

@@ -54,7 +54,7 @@ export function OpenDocsTable({ docs, onOpen, indent = false }: { docs: OpenDoc[
  */
 export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; onOpenDoc: (id: string) => void }) {
   const today = kosovoDateISO()
-  const [side, setSide] = useState<Side>('receivable')
+  const [side, setSide] = useState<Side | 'net'>('receivable')
   const [range, setRange] = useState({ from: yearStart(today), to: today })
   const [partner, setPartner] = useState('')
   const [openRow, setOpenRow] = useState<string | null>(null)
@@ -62,8 +62,8 @@ export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; o
   const partners = useQuery({ queryKey: ['client', client.id, 'partners'], queryFn: () => fetchPartners(client.id) })
   const bal = useQuery({
     queryKey: ['client', client.id, 'partner-balances', side, range.from, range.to, partner],
-    queryFn: () => fetchPartnerBalances(client.id, side, range.from, range.to, partner || null),
-    enabled: range.from <= range.to,
+    queryFn: () => fetchPartnerBalances(client.id, side as Side, range.from, range.to, partner || null),
+    enabled: range.from <= range.to && side !== 'net',
     retry: false,
   })
   useEffect(() => setPartner(''), [side])
@@ -140,17 +140,23 @@ export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; o
     </table>
   )
 
+  const tabs = (
+    <Tabs
+      value={side}
+      onChange={setSide}
+      options={[
+        { value: 'receivable', label: 'Klientët (na kanë borxh)' },
+        { value: 'payable', label: 'Furnitorët (u kemi borxh)' },
+        { value: 'net', label: 'Klient + furnitor (neto)' },
+      ]}
+    />
+  )
+  if (side === 'net') return <NetBalances client={client} tabs={tabs} range={range} setRange={setRange} />
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <Tabs
-          value={side}
-          onChange={setSide}
-          options={[
-            { value: 'receivable', label: 'Klientët (na kanë borxh)' },
-            { value: 'payable', label: 'Furnitorët (u kemi borxh)' },
-          ]}
-        />
+        {tabs}
         <div className="flex flex-wrap items-end gap-2">
           <DateInput label="Nga" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value || range.from })} />
           <DateInput label="Deri" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value || range.to })} />
@@ -266,5 +272,191 @@ export function PartnerOpenDocs({ clientId, partnerId, role, from, to }: { clien
       </h3>
       <OpenDocsTable docs={docs} />
     </section>
+  )
+}
+
+interface NetRow {
+  key: string
+  partner_id: string | null
+  name: string
+  nui: string | null
+  /** what the partner owes us at the end (as customer) */
+  receivable: number
+  /** what we owe the partner at the end (as supplier) */
+  payable: number
+  net: number
+  overdue_in: number
+  overdue_out: number
+}
+
+/**
+ * Klient + furnitor (neto): for partners we sell to and buy from, both balances at the end of the period and what
+ * remains after offsetting them (+ the partner owes us, − we owe the partner).
+ */
+function NetBalances({
+  client,
+  tabs,
+  range,
+  setRange,
+}: {
+  client: Client
+  tabs: React.ReactNode
+  range: { from: string; to: string }
+  setRange: (r: { from: string; to: string }) => void
+}) {
+  const [onlyBoth, setOnlyBoth] = useState(true)
+  const [printing, setPrinting] = useState(false)
+  const q = useQuery({
+    queryKey: ['client', client.id, 'partner-balances', 'net', range.from, range.to],
+    queryFn: () => Promise.all([fetchPartnerBalances(client.id, 'receivable', range.from, range.to), fetchPartnerBalances(client.id, 'payable', range.from, range.to)]),
+    enabled: range.from <= range.to,
+    retry: false,
+  })
+  useEffect(() => {
+    if (!printing) return
+    const t = setTimeout(() => {
+      window.print()
+      setPrinting(false)
+    }, 80)
+    return () => clearTimeout(t)
+  }, [printing])
+  const all = useMemo(() => {
+    // one row per partner: by card, and invoices with only a name join the card of the same name (or NUI)
+    const m = new Map<string, NetRow>()
+    const nameKey = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
+    const get = (p: PartnerBalance) => {
+      let r = p.partner_id ? m.get(p.partner_id) : [...m.values()].find((x) => nameKey(x.name) === nameKey(p.name) || (p.nui && x.nui === p.nui))
+      if (!r) {
+        const key = p.partner_id ?? 'n:' + nameKey(p.name)
+        m.set(key, (r = { key, partner_id: p.partner_id, name: p.name, nui: p.nui, receivable: 0, payable: 0, net: 0, overdue_in: 0, overdue_out: 0 }))
+      }
+      r.nui ??= p.nui
+      return r
+    }
+    // the cards of both sides first, then the invoices with only a name
+    const both = [...(q.data?.[0] ?? []).map((p) => ({ p, out: false })), ...(q.data?.[1] ?? []).map((p) => ({ p, out: true }))]
+    for (const { p, out } of both.sort((a, b) => Number(!a.p.partner_id) - Number(!b.p.partner_id))) {
+      const r = get(p)
+      if (out) {
+        r.payable += p.closing
+        r.overdue_out += p.overdue
+      } else {
+        r.receivable += p.closing
+        r.overdue_in += p.overdue
+      }
+    }
+    return [...m.values()]
+      .map((r) => ({ ...r, net: Math.round((r.receivable - r.payable) * 100) / 100 }))
+      .sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name))
+  }, [q.data])
+  const both = all.filter((r) => r.receivable !== 0 && r.payable !== 0)
+  const list = onlyBoth ? both : all.filter((r) => r.receivable !== 0 || r.payable !== 0)
+  const sum = list.reduce((a, r) => ({ receivable: a.receivable + r.receivable, payable: a.payable + r.payable, net: a.net + r.net }), { receivable: 0, payable: 0, net: 0 })
+  const title = 'Saldot e partnerëve – klient dhe furnitor, neto pas kompensimit'
+  const netText = (v: number) => (v > 0 ? 'na ka borxh' : v < 0 ? 'i kemi borxh' : '—')
+
+  const xlsx = () =>
+    downloadSheets(`saldot-neto-${range.from}-${range.to}.xlsx`, [
+      {
+        name: 'Neto',
+        title: `${client.name} · ${title} · ${formatDay(range.from)} – ${formatDay(range.to)}`,
+        columns: ['Partneri', 'NUI', 'Na ka borxh (si klient)', 'I kemi borxh (si furnitor)', 'Neto', 'Kush i ka borxh'],
+        rows: list.map((r) => [r.name, r.nui, r.receivable, r.payable, r.net, netText(r.net)]),
+      },
+    ])
+
+  const table = (print: boolean) => (
+    <table className="w-full text-sm">
+      <thead className={cn('text-left text-muted', !print && 'bg-[#F9FAFB]')}>
+        <tr>
+          <th className={cn('py-2', print ? 'pl-0' : 'pl-5')}>Partneri</th>
+          <th className="text-right">Na ka borxh (si klient)</th>
+          <th className="text-right">I kemi borxh (si furnitor)</th>
+          <th className={cn('text-right', print ? 'pr-0' : 'pr-5')}>Neto</th>
+        </tr>
+      </thead>
+      <tbody>
+        {list.map((r) => (
+          <tr key={r.key} className="border-t border-line">
+            <td className={cn('py-2.5', print ? 'pl-0' : 'pl-5')}>
+              <div className="font-medium">{r.name}</div>
+              {r.nui && <div className="text-xs text-muted">NUI {r.nui}</div>}
+            </td>
+            <td className="text-right tabular-nums">
+              {r.receivable ? formatEUR(r.receivable) : '—'}
+              {r.overdue_in > 0 && <div className="text-xs text-warn-700">me vonesë {formatEUR(r.overdue_in)}</div>}
+            </td>
+            <td className="text-right tabular-nums">
+              {r.payable ? formatEUR(r.payable) : '—'}
+              {r.overdue_out > 0 && <div className="text-xs text-warn-700">me vonesë {formatEUR(r.overdue_out)}</div>}
+            </td>
+            <td className={cn('text-right tabular-nums', print ? 'pr-0' : 'pr-5')}>
+              <div className="font-semibold">{formatEUR(Math.abs(r.net))}</div>
+              <div className={cn('text-xs', r.net > 0 ? 'text-brand-600' : r.net < 0 ? 'text-warn-700' : 'text-muted')}>{netText(r.net)}</div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr className="border-t-2 border-ink font-semibold">
+          <td className={cn('py-2.5', print ? 'pl-0' : 'pl-5')}>Gjithsej ({list.length})</td>
+          <td className="text-right tabular-nums">{formatEUR(sum.receivable)}</td>
+          <td className="text-right tabular-nums">{formatEUR(sum.payable)}</td>
+          <td className={cn('text-right tabular-nums', print ? 'pr-0' : 'pr-5')}>{formatEUR(sum.net)}</td>
+        </tr>
+      </tfoot>
+    </table>
+  )
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        {tabs}
+        <div className="flex flex-wrap items-end gap-2">
+          <DateInput label="Nga" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value || range.from })} />
+          <DateInput label="Deri" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value || range.to })} />
+          <Button variant="secondary" onClick={() => void xlsx()} disabled={!list.length}>
+            Excel
+          </Button>
+          <Button variant="secondary" onClick={() => setPrinting(true)} disabled={!list.length}>
+            <Printer className="h-4 w-4" /> Printo / PDF
+          </Button>
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm text-muted">
+        <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={onlyBoth} onChange={(e) => setOnlyBoth(e.target.checked)} />
+        Vetëm partnerët që janë edhe klient edhe furnitor ({both.length})
+      </label>
+      <Card className="overflow-x-auto">
+        {q.error ? (
+          <p className={cn('px-5 py-8 text-sm', q.error instanceof DailyNotMigrated ? 'text-amber-700' : 'text-warn-700')}>{(q.error as Error).message}</p>
+        ) : !q.data ? (
+          <p className="py-10 text-center text-muted">{range.from > range.to ? 'Data "Nga" është pas datës "Deri".' : 'Duke llogaritur…'}</p>
+        ) : !list.length ? (
+          <EmptyState
+            icon={<Scale className="h-6 w-6" />}
+            title={onlyBoth ? 'Asnjë partner me borxh në të dy anët' : 'Asnjë saldo e hapur'}
+            text={onlyBoth ? 'Këtu dalin partnerët që na kanë borxh si klientë dhe të cilëve u kemi borxh si furnitorë. Hiqe zgjedhjen për t’i parë të gjithë.' : 'Nuk ka saldo të hapur në fund të periudhës.'}
+          />
+        ) : (
+          table(false)
+        )}
+      </Card>
+      {printing &&
+        createPortal(
+          <div className="print-root print-a4 hidden bg-white p-2 text-[11px] text-black">
+            <div className="mb-1">
+              {client.name}
+              {client.nui && ` · NUI ${client.nui}`}
+            </div>
+            <h1 className="text-[17px] font-semibold">{title}</h1>
+            <div className="mb-3">
+              {formatDay(range.from)} – {formatDay(range.to)}
+            </div>
+            {table(true)}
+          </div>,
+          document.body,
+        )}
+    </div>
   )
 }

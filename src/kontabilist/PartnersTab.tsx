@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Pencil, Plus, Printer, Search, Users } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th } from '@/components/ui'
+import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Tabs, Td, Th } from '@/components/ui'
 import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
 import { downloadSheets as downloadWorkbook } from './xls'
@@ -207,10 +207,24 @@ export function PartnerDialog({
   )
 }
 
-/** Kartela e partnerit: documents and payments with the running balance; print / Excel. */
+type CardView = 'sale' | 'purchase' | 'net'
+const CARD_VIEWS: Record<CardView, { tab: string; title: string; end: (v: number) => string }> = {
+  sale: { tab: 'Si klient', title: 'si klient', end: (v) => (v >= 0 ? 'Na ka borxh' : 'I kemi borxh (parapagim)') },
+  purchase: { tab: 'Si furnitor', title: 'si furnitor', end: (v) => (v >= 0 ? 'I kemi borxh' : 'Na ka borxh (parapagim)') },
+  net: { tab: 'Klient + furnitor (neto)', title: 'klient dhe furnitor – kompensimi', end: (v) => (v > 0 ? 'Neto: na ka borxh' : v < 0 ? 'Neto: i kemi borxh' : 'Neto: të barabartë') },
+}
+const r2 = (v: number) => Math.round(v * 100) / 100
+
+/**
+ * Kartela e partnerit: documents and payments with the running balance; print / Excel. A partner that is customer and
+ * supplier gets three views: as customer (debit = our invoice, credit = what they paid), as supplier (credit = their
+ * invoice, debit = what we paid) and the net of both (+ = the partner owes us) – for offsetting the two balances.
+ */
 function StatementDialog({ clientId, partner, clientName, from, to, onClose }: { clientId: string; partner: Partner | null; clientName: string; from: string; to: string; onClose: () => void }) {
   const [range, setRange] = useState({ from, to })
+  const [view, setView] = useState<CardView>('sale')
   useEffect(() => setRange({ from, to }), [from, to, partner?.id])
+  useEffect(() => setView(partner?.role === 'supplier' ? 'purchase' : partner?.role === 'both' ? 'net' : 'sale'), [partner?.id, partner?.role])
   const st = useQuery({ queryKey: ['statement', partner?.id, range.from, range.to], queryFn: () => fetchStatement(partner!.id, range.from, range.to), enabled: Boolean(partner) })
   const [printing, setPrinting] = useState(false)
   useEffect(() => {
@@ -222,21 +236,87 @@ function StatementDialog({ clientId, partner, clientName, from, to, onClose }: {
     return () => clearTimeout(t)
   }, [printing])
 
-  let bal = st.data?.opening ?? 0
-  const rows = (st.data?.rows ?? []).map((r) => {
-    bal = Math.round((bal + r.debit - r.credit) * 100) / 100
-    return { ...r, balance: bal }
-  })
-  const label = (r: StatementRow) => (r.type === 'payment' ? 'Pagesë' : r.type === 'credit_note' ? 'Kreditore' : r.type === 'debit_note' ? 'Debitore' : r.kind === 'purchase' ? 'Faturë blerjeje' : 'Faturë')
+  const all = st.data?.rows ?? []
+  const hasSale = all.some((r) => r.kind === 'sale')
+  const hasPurchase = all.some((r) => r.kind === 'purchase')
+  // both sides: by role, by documents in the period or by a balance from before
+  const twoSided = partner?.role === 'both' || (hasSale && hasPurchase) || Boolean(st.data?.opening_sale && st.data?.opening_purchase)
+  const shown: CardView = twoSided ? view : hasPurchase && !hasSale ? 'purchase' : hasSale ? 'sale' : view
+  // the balance before the period per side; before 0063 only the sum is known – given to the partner's main side
+  const os = st.data?.opening_sale ?? (partner?.role === 'supplier' ? 0 : (st.data?.opening ?? 0))
+  const op = st.data?.opening_purchase ?? (partner?.role === 'supplier' ? (st.data?.opening ?? 0) : 0)
+  const opening = shown === 'sale' ? os : shown === 'purchase' ? op : r2(os - op)
+  // purchase rows from the supplier's side: their invoice is a credit, our payment a debit
+  const flip = (r: StatementRow) => (r.kind === 'purchase' ? { ...r, debit: r.credit, credit: r.debit } : r)
+  let bal = opening
+  const rows = all
+    .filter((r) => (shown === 'net' ? r.kind === 'sale' || r.kind === 'purchase' : r.kind === shown))
+    .map(flip)
+    .map((r) => {
+      bal = r2(bal + (shown === 'purchase' ? r.credit - r.debit : r.debit - r.credit))
+      return { ...r, balance: bal }
+    })
+  // the two balances at the end (for the summary)
+  const endOf = (k: 'sale' | 'purchase') =>
+    r2(all.filter((r) => r.kind === k).reduce((a, r) => a + r.debit - r.credit, k === 'sale' ? os : op))
+  const owesUs = endOf('sale')
+  const weOwe = endOf('purchase')
+  const label = (r: StatementRow) =>
+    r.type === 'payment'
+      ? r.kind === 'purchase'
+        ? 'Pagesë furnitorit'
+        : 'Arkëtim'
+      : r.type === 'credit_note'
+        ? r.kind === 'purchase'
+          ? 'Kreditore e furnitorit'
+          : 'Kreditore'
+        : r.type === 'debit_note'
+          ? 'Debitore'
+          : r.kind === 'purchase'
+            ? 'Faturë blerjeje'
+            : 'Faturë shitjeje'
+  const v = CARD_VIEWS[shown]
+  const slug = (partner?.name ?? '').replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()
 
   const xlsx = () =>
-    downloadWorkbook(`kartela-${(partner?.name ?? '').replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.xlsx`, [
+    downloadWorkbook(`kartela-${slug}${twoSided ? `-${shown === 'sale' ? 'klient' : shown === 'purchase' ? 'furnitor' : 'neto'}` : ''}.xlsx`, [
       {
         name: 'Kartela',
+        title: `${clientName} · Kartela e partnerit ${partner?.name ?? ''}${twoSided ? ` (${v.title})` : ''} · ${formatDay(range.from)} – ${formatDay(range.to)}`,
         columns: ['Data', 'Dokumenti', 'Nr.', 'Përshkrimi', 'Debi', 'Kredi', 'Saldo'],
-        rows: [[range.from, 'Saldo fillestare', '', '', '', '', st.data?.opening ?? 0], ...rows.map((r) => [r.date, label(r), r.doc_no, r.text, r.debit || null, r.credit || null, r.balance])],
+        rows: [[range.from, 'Saldo fillestare', '', '', '', '', opening], ...rows.map((r) => [r.date, label(r), r.doc_no, r.text, r.debit || null, r.credit || null, r.balance])],
       },
+      ...(twoSided
+        ? [
+            {
+              name: 'Përmbledhja',
+              columns: ['Përshkrimi', 'Shuma'],
+              rows: [
+                ['Na ka borxh (si klient)', owesUs],
+                ['I kemi borxh (si furnitor)', weOwe],
+                ['Neto (+ na ka borxh, − i kemi borxh)', r2(owesUs - weOwe)],
+              ] as (string | number)[][],
+            },
+          ]
+        : []),
     ])
+
+  const summary = twoSided && (
+    <div className="grid grid-cols-3 gap-2 text-sm">
+      {(
+        [
+          ['Na ka borxh (si klient)', owesUs, ''],
+          ['I kemi borxh (si furnitor)', weOwe, ''],
+          [owesUs - weOwe >= 0 ? 'Neto: na ka borxh' : 'Neto: i kemi borxh', Math.abs(r2(owesUs - weOwe)), 'border-brand-600/30 bg-brand-100/40'],
+        ] as const
+      ).map(([l, x, c]) => (
+        <div key={l} className={`rounded-ctl border border-line px-3 py-2 ${c}`}>
+          <div className="text-xs text-muted">{l}</div>
+          <div className="font-semibold tabular-nums">{formatEUR(x)}</div>
+        </div>
+      ))}
+    </div>
+  )
 
   const table = (
     <table className="w-full text-sm">
@@ -255,7 +335,7 @@ function StatementDialog({ clientId, partner, clientName, from, to, onClose }: {
           <td>Saldo fillestare</td>
           <td />
           <td />
-          <td className="text-right font-medium">{formatEUR(st.data?.opening ?? 0)}</td>
+          <td className="text-right font-medium">{formatEUR(opening)}</td>
         </tr>
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-line">
@@ -280,7 +360,7 @@ function StatementDialog({ clientId, partner, clientName, from, to, onClose }: {
         onClose={onClose}
         title={`Kartela – ${partner?.name ?? ''}`}
         subtitle={[partner?.nui && `NUI ${partner.nui}`, partner && ROLE_LABEL[partner.role]].filter(Boolean).join(' · ')}
-        width="md:max-w-[820px]"
+        width="md:max-w-[860px]"
         footer={
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => void xlsx()} disabled={!st.data}>
@@ -293,13 +373,23 @@ function StatementDialog({ clientId, partner, clientName, from, to, onClose }: {
           </div>
         }
       >
-        <div className="mb-3 flex flex-wrap items-end gap-2">
-          <Input label="Nga" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
-          <Input label="Deri" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
-          {st.data && (
-            <Badge tone={bal > 0 ? 'amber' : 'success'} className="mb-3">
-              Saldo {formatEUR(bal)}
-            </Badge>
+        <div className="mb-3 flex flex-col gap-3">
+          {twoSided && <Tabs value={view} onChange={setView} options={(Object.keys(CARD_VIEWS) as CardView[]).map((k) => ({ value: k, label: CARD_VIEWS[k].tab }))} />}
+          <div className="flex flex-wrap items-end gap-2">
+            <Input label="Nga" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+            <Input label="Deri" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+            {st.data && (
+              <Badge tone={bal > 0 ? 'amber' : 'success'} className="mb-3">
+                {v.end(bal)} {formatEUR(Math.abs(bal))}
+              </Badge>
+            )}
+          </div>
+          {summary}
+          {shown === 'net' && (
+            <p className="text-xs text-muted">
+              Neto: faturat tona dhe pagesat që i kemi bërë partnerit rrisin saldon; faturat e tij dhe pagesat që na i ka bërë e ulin. Saldo pozitive = na ka borxh,
+              negative = i kemi borxh – shuma që mbetet pas kompensimit.
+            </p>
           )}
         </div>
         {st.isLoading ? <p className="py-8 text-center text-muted">Duke ngarkuar…</p> : st.error ? <p className="text-sm text-warn-700">{(st.error as Error).message}</p> : table}
@@ -309,13 +399,19 @@ function StatementDialog({ clientId, partner, clientName, from, to, onClose }: {
         createPortal(
           <div className="print-root print-a4 hidden bg-white p-2 text-[12px] text-black">
             <div className="mb-1 text-[11px]">{clientName}</div>
-            <h1 className="text-[18px] font-semibold tracking-[-0.015em]">Kartela e partnerit – {partner?.name}</h1>
+            <h1 className="text-[18px] font-semibold tracking-[-0.015em]">
+              Kartela e partnerit – {partner?.name}
+              {twoSided && <span className="font-normal"> ({v.title})</span>}
+            </h1>
             <div className="mb-3">
               {formatDay(range.from)} – {formatDay(range.to)}
               {partner?.nui && ` · NUI ${partner.nui}`}
             </div>
+            {summary && <div className="mb-3">{summary}</div>}
             {table}
-            <div className="mt-3 text-right font-semibold">Saldo në fund: {formatEUR(bal)}</div>
+            <div className="mt-3 text-right font-semibold">
+              {v.end(bal)} në fund: {formatEUR(Math.abs(bal))}
+            </div>
           </div>,
           document.body,
         )}

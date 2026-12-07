@@ -89,7 +89,8 @@ ATK kërkon që SEF të instalohet në pajisje, ta mbajë çelësin privat të s
   me Kasën hyrje e konfirmuar në `stock_entries` (`acc_kasa_stock_entry`, një herë për faturë: `acc_doc_id` + nr. fature/furnitori;
   produktet e reja shtohen në katalog; i vetmi shkrim i kontabilistit në Kasë, jo asistenti), përndryshe inventari i kompanisë
   (`acc_stock_in_from_doc`). Fatura e shitjes: kërkim artikulli (`ItemPicker`). WR për muaj (`acc_wr_forms`, bartet te muaji
-  tjetër). Automjetet (`acc_vehicles`, `acc_vehicle_services`, afatet). Saldot e partnerëve për periudhë (`acc_partner_balances`).
+  tjetër). Automjetet (`acc_vehicles`, `acc_vehicle_services`, afatet). Saldot e partnerëve për periudhë (`acc_partner_balances`), edhe "Klient + furnitor (neto)"; kartela e partnerit
+  që është klient dhe furnitor: si klient / si furnitor / neto (0064, `opening_sale`/`opening_purchase`).
   Dosja e punonjësit (`acc_employee_files`, qasja all/accountants/admin edhe në storage). "Dërgo me email" faturën e shitjes me
   PDF (acc-notify `sales_invoice`, `acc_email_log`).
 - Çdo shitje, rresht fature, termin dhe veprim ruan `worker_id`, që admini ta shohë punën për punëtor.
