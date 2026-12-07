@@ -36,12 +36,13 @@ import { ComplianceTab } from './ComplianceTab'
 import { BrandCard } from './BrandCard'
 import { BillingTab } from './BillingTab'
 import { CompanyDocsTab } from './CompanyDocsTab'
+import { VehiclesTab } from './VehiclesTab'
 import { HrTab } from './HrTab'
 import { OfficeTab, type OfficeTabKey } from './OfficePanels'
 import { OFFICE_HIDDEN, OFFICE_TAB_KEYS } from './nav'
 import { useHotkey } from './shortcuts'
 
-type TabKey = OfficeTabKey | 'kontrolli' | 'dokumentet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
+type TabKey = OfficeTabKey | 'kontrolli' | 'dokumentet' | 'automjetet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
 const TABS: { key: TabKey; label: string; kasaOnly?: boolean; officeOnly?: boolean }[] = [
   { key: 'permbledhja', label: 'Pasqyra e zyrës', officeOnly: true },
   { key: 'kontratat', label: 'Kontratat me klientët', officeOnly: true },
@@ -65,6 +66,7 @@ const TABS: { key: TabKey; label: string; kasaOnly?: boolean; officeOnly?: boole
   { key: 'zyra', label: 'Zyra' },
   { key: 'arkiva', label: 'Arkiva' },
   { key: 'dokumentet', label: 'Dokumentet e kompanisë' },
+  { key: 'automjetet', label: 'Automjetet' },
   { key: 'inventari', label: 'Inventari' },
   { key: 'konto', label: 'Plani kontabël' },
   { key: 'ditari', label: 'Ditari' },
@@ -200,7 +202,7 @@ export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
   }
 
   const toolbar =
-    [...OFFICE_TAB_KEYS, 'klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi', 'dokumentet'].includes(tab.key) ? undefined : (
+    [...OFFICE_TAB_KEYS, 'klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi', 'dokumentet', 'automjetet'].includes(tab.key) ? undefined : (
       <>
         <PeriodPicker period={period} onChange={setPeriod} disableNext={isCurrent} />
         <Button variant="secondary" onClick={() => void exportAll()} disabled={!s} loading={exporting}>
@@ -290,6 +292,7 @@ export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
             {tab.key === 'asetet' && <AssetsTab client={client} />}
             {tab.key === 'mbyllja' && <CloseTab client={client} />}
             {tab.key === 'inventari' && <InventoryTab client={client} kasaLinked={client.link_status === 'approved'} />}
+            {tab.key === 'automjetet' && <VehiclesTab client={client} canDelete={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'dokumentet' && <CompanyDocsTab client={client} canDelete={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'arkiva' && <ArchivePanel clientId={client.id} clientName={client.name} canBackup={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'zyra' && <ClientOfficeTab client={client} me={me} />}
@@ -297,7 +300,7 @@ export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
             {tab.key === 'pagat' && <PayrollTab client={client} />}
             {tab.key === 'librat_atk' && <AtkBooksTab client={client} />}
             {tab.key === 'wr' && <WrTab client={client} />}
-            {tab.key === 'punonjesit' && <HrTab client={client} view="employees" />}
+            {tab.key === 'punonjesit' && <HrTab client={client} view="employees" role={me.accountant?.role ?? 'admin'} />}
             {tab.key === 'vijueshmeria' && <HrTab client={client} view="attendance" />}
             {tab.key === 'pushimet' && <HrTab client={client} view="leaves" />}
             {tab.key === 'tatimet' && <TaxesTab client={client} onGo={(t) => go(t)} />}

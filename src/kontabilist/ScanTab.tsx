@@ -8,6 +8,7 @@ import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
 import { categoryName, categoryOptions } from '@/lib/atk/catalog'
 import { DuplicateInvoice, fetchPartners, openDocFile, PURCHASE_CATEGORIES, SALE_CATEGORIES, saveInvoice, savePartner, type Client, type DocCategory } from './api'
+import { InvoiceStockDialog, type StockLine } from './InvoiceStockDialog'
 import { confirmScan, deleteScan, fetchScans, markReview, readScan, SCAN_KINDS, SCAN_STATUS, setScanKind, uploadScan, type Scan, type ScanKind, type ScanStatus } from './scan'
 
 const n2 = (v: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
@@ -28,6 +29,8 @@ export function ScanTab({ client }: { client: Client }) {
   const [busy, setBusy] = useState<Record<string, string>>({}) // file/scan → what is happening
   const [errors, setErrors] = useState<string[]>([])
   const [open, setOpen] = useState<Scan | null>(null)
+  // a purchase of goods just confirmed: its lines go into stock (the till of a linked company or the inventory)
+  const [stock, setStock] = useState<StockAfterScan | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const camRef = useRef<HTMLInputElement>(null)
   const refresh = () => void qc.invalidateQueries({ queryKey: ['client', client.id, 'scans'] })
@@ -245,9 +248,10 @@ export function ScanTab({ client }: { client: Client }) {
         client={client}
         scan={open}
         onClose={() => setOpen(null)}
-        onDone={() => { setOpen(null); refresh() }}
+        onDone={(st) => { setOpen(null); refresh(); if (st) setStock(st) }}
         onReread={(id) => { setOpen(null); void read(id, true) }}
       />
+      <InvoiceStockDialog open={Boolean(stock)} onClose={() => setStock(null)} client={client} doc={stock?.doc ?? null} lines={stock?.lines ?? NO_LINES} />
     </div>
   )
 }
@@ -325,7 +329,26 @@ function formOf(s: Scan): Form {
   }
 }
 
-function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Client; scan: Scan | null; onClose: () => void; onDone: () => void; onReread: (id: string) => void }) {
+const NO_LINES: StockLine[] = []
+interface StockAfterScan {
+  doc: { id: string; doc_no: string | null; partner_name: string | null; doc_date: string }
+  lines: StockLine[]
+}
+
+/** The goods lines read from a purchase invoice (net unit price; from the gross total when the price is missing). */
+function stockLinesOf(x: NonNullable<Scan['extracted']>): StockLine[] {
+  const rate: Record<string, number> = { E: 0.18, D: 0.08, C: 0, A: 0 }
+  return x.lines
+    .filter((l) => l.description?.trim() && (l.quantity ?? 0) > 0)
+    .map((l, i) => {
+      const code = (['E', 'D', 'C', 'A'].includes(l.vat_rate) ? l.vat_rate : 'E') as StockLine['vat_code']
+      const q = l.quantity ?? 1
+      const net = l.unit_price_net ?? (l.total_gross != null ? l.total_gross / (1 + rate[code]) / q : 0)
+      return { key: String(i), description: l.description.trim(), quantity: q, unit: l.unit, unit_cost: Math.round(net * 10000) / 10000, vat_code: code }
+    })
+}
+
+function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Client; scan: Scan | null; onClose: () => void; onDone: (stock?: StockAfterScan) => void; onReread: (id: string) => void }) {
   const qc = useQueryClient()
   const [f, setF] = useState<Form | null>(null)
   const [url, setUrl] = useState<string | null>(null)
@@ -392,10 +415,12 @@ function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Clien
         force,
       })
       await confirmScan(scan.id, r.id)
+      const lines = !sale && f.doc_type === 'invoice' && f.category === 'goods' ? stockLinesOf(scan.extracted!) : []
+      return lines.length ? { doc: { id: r.id, doc_no: f.doc_no || null, partner_name: f.partner_name || null, doc_date: f.doc_date }, lines } : undefined
     },
-    onSuccess: () => {
+    onSuccess: (st) => {
       void qc.invalidateQueries({ queryKey: ['client', client.id] })
-      onDone()
+      onDone(st ?? undefined)
     },
     onError: (e) => {
       if (e instanceof DuplicateInvoice) setDupe(e.message)

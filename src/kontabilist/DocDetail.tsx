@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRightLeft, FilePlus2, Paperclip, Pencil, Printer, Trash2, Upload, Wallet } from 'lucide-react'
+import { ArrowRightLeft, FilePlus2, Mail, PackagePlus, Paperclip, Pencil, Printer, Trash2, Upload, Wallet } from 'lucide-react'
 import { Badge, Button, Dialog, Input, Select } from '@/components/ui'
 import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { formatKosovoDateTime, kosovoDateISO } from '@/lib/clock'
@@ -9,6 +9,8 @@ import { formatDay } from '@/features/accounting/api'
 import { A4Preview } from './A4Preview'
 import { useBrand } from './brand'
 import { InvoiceA4 } from './InvoiceA4'
+import { DocEmailHistory, InvoiceEmailDialog } from './InvoiceEmailDialog'
+import { DocLinesStockDialog } from './InvoiceStockDialog'
 import { isVatInvoice } from './invoiceVat'
 import {
   categoryLabel,
@@ -63,6 +65,8 @@ export function DocDetailDialog({
   const accList = (accounts.data ?? []).filter((a) => a.active)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [preview, setPreview] = useState(false)
+  const [emailing, setEmailing] = useState(false)
+  const [stocking, setStocking] = useState(false)
   const brand = useBrand(client.id)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -200,6 +204,16 @@ export function DocDetailDialog({
                 <Button variant="secondary" onClick={() => onEdit(toInput(d))}>
                   <Pencil className="h-4 w-4" /> Ndrysho
                 </Button>
+                {d.kind === 'purchase' && d.doc_type === 'invoice' && d.lines.length > 0 && (
+                  <Button variant="secondary" onClick={() => setStocking(true)}>
+                    <PackagePlus className="h-4 w-4" /> Fute në stok
+                  </Button>
+                )}
+                {d.kind === 'sale' && (
+                  <Button variant="secondary" onClick={() => setEmailing(true)}>
+                    <Mail className="h-4 w-4" /> Dërgo me email
+                  </Button>
+                )}
                 <Button onClick={() => setPreview(true)}>
                   <Printer className="h-4 w-4" /> Printo / PDF
                 </Button>
@@ -387,6 +401,8 @@ export function DocDetailDialog({
               )}
             </section>
 
+            {d.kind === 'sale' && <DocEmailHistory docId={d.id} />}
+
             {d.history.length > 0 && (
               <details className="text-sm">
                 <summary className="cursor-pointer font-semibold">Historiku i ndryshimeve ({d.history.length})</summary>
@@ -429,6 +445,17 @@ export function DocDetailDialog({
         {remove.error && <p className="mt-3 text-sm text-warn-700">{(remove.error as Error).message}</p>}
       </Dialog>
 
+      {d && d.kind === 'sale' && (
+        <InvoiceEmailDialog
+          open={emailing}
+          onClose={() => setEmailing(false)}
+          d={d}
+          client={client}
+          brand={brand.data}
+          account={(accounts.data ?? []).find((a) => a.id === d.pay_account_id) ?? null}
+        />
+      )}
+      {d && d.kind === 'purchase' && <DocLinesStockDialog open={stocking} onClose={() => setStocking(false)} client={client} docId={d.id} />}
       {d && (
         <A4Preview open={preview} onClose={() => setPreview(false)} title={`${d.kind === 'purchase' ? 'Fatura e blerjes' : d.kind === 'proforma' ? 'Proforma' : 'Fatura'} ${d.doc_no ?? ''}`} subtitle="Kështu del në PDF dhe në letër (A4).">
           <InvoiceA4 d={d} client={client} brand={brand.data} account={(accounts.data ?? []).find((a) => a.id === d.pay_account_id) ?? null} />

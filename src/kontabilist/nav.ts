@@ -1,6 +1,7 @@
 // Navigation of KontoSef Kontabilist: the office pages and the menu of one company, grouped the way an
 // accountant closes a month (documents → money → ledger → reports → taxes → payroll).
 import {
+  Car,
   FolderOpen,
   Repeat,
   Archive,
@@ -126,6 +127,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { key: 'klienti', label: 'Të dhënat e kompanisë', icon: Building2 },
       { key: 'dokumentet', label: 'Dokumentet e kompanisë', icon: FolderOpen, keywords: 'libreza vetura targa kontrata certifikata polica sigurimi leje' },
+      { key: 'automjetet', label: 'Automjetet', icon: Car, keywords: 'vetura kamion targa kilometrazh servis regjistrim sigurim kontroll teknik' },
       { key: 'zyra', label: 'Kontrata, detyrat, kërkesat', icon: Briefcase },
       { key: 'arkiva', label: 'Arkiva e dokumenteve', icon: Archive },
     ],

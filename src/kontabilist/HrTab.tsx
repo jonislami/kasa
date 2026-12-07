@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, ChevronLeft, ChevronRight, FileSignature, FileSpreadsheet, FileText, History, Plus, Printer, Trash2, Upload, UserPlus } from 'lucide-react'
+import { CalendarCheck, ChevronLeft, ChevronRight, FileSignature, FileSpreadsheet, FileText, FolderOpen, History, Plus, Printer, Trash2, Upload, UserPlus } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, DecimalInput } from '@/components/ui'
 import { parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
@@ -16,25 +16,28 @@ import { CONTRACT_LABELS, deleteLeave, fetchEmployees, LEAVE_LABELS, saveEmploye
 import { downloadSheets } from './xls'
 import { EmployeeImportDialog } from './EmployeeImport'
 import { downloadContract, downloadLeaveDecision } from './officeFormsApi'
+import { EmployeeAvatar, EmployeeDossierDialog, usePhotoUrls, type OfficeRole } from './EmployeeDossier'
 
 export type HrView = 'employees' | 'attendance' | 'leaves'
 
 const days = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','))
 
 /** Burimet njerëzore: employees with their full file, attendance, leaves and the official documents. */
-export function HrTab({ client, view }: { client: Client; view: HrView }) {
+export function HrTab({ client, view, role = 'accountant' }: { client: Client; view: HrView; role?: OfficeRole }) {
   const [year, setYear] = useState(() => Number(kosovoDateISO().slice(0, 4)))
   const employees = useQuery({ queryKey: ['client', client.id, 'employees', year], queryFn: () => fetchEmployees(client.id, year) })
   if (view === 'attendance') return <AttendanceView client={client} />
   if (view === 'leaves') return <LeavesView client={client} year={year} setYear={setYear} list={employees.data ?? []} loading={employees.isLoading} />
-  return <EmployeesView client={client} list={employees.data ?? []} loading={employees.isLoading} error={employees.error as Error | null} />
+  return <EmployeesView client={client} role={role} list={employees.data ?? []} loading={employees.isLoading} error={employees.error as Error | null} />
 }
 
 // ---------------------------------------------------------------------------
 // Employees
 // ---------------------------------------------------------------------------
-function EmployeesView({ client, list, loading, error }: { client: Client; list: Employee[]; loading: boolean; error: Error | null }) {
+function EmployeesView({ client, role, list, loading, error }: { client: Client; role: OfficeRole; list: Employee[]; loading: boolean; error: Error | null }) {
   const [edit, setEdit] = useState<Partial<Employee> | null>(null)
+  const [dossier, setDossier] = useState<Employee | null>(null)
+  const photos = usePhotoUrls(client.id)
   const [hist, setHist] = useState<Employee | null>(null)
   const [print, setPrint] = useState<Employee | null>(null)
   // the employment contract on the office's own Word form; a service contract keeps the printed model
@@ -87,6 +90,9 @@ function EmployeesView({ client, list, loading, error }: { client: Client; list:
           <ul className="divide-y divide-line">
             {shown.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                <button type="button" title="Dosja dhe fotografia" onClick={() => setDossier(e)}>
+                  <EmployeeAvatar e={e} url={photos[e.id]} />
+                </button>
                 <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEdit(e)}>
                   <div className="font-semibold text-brand-600 hover:underline">
                     {fullName(e)} {!e.active && <Badge tone="neutral">Joaktiv</Badge>}
@@ -97,6 +103,9 @@ function EmployeesView({ client, list, loading, error }: { client: Client; list:
                 </button>
                 <div className="text-right font-semibold tabular-nums">{formatEUR(e.gross_salary)}</div>
                 <div className="flex gap-1">
+                  <Button size="sm" variant="secondary" title="Dosja e punonjësit: dokumentet dhe fotografia" onClick={() => setDossier(e)}>
+                    <FolderOpen className="h-4 w-4" /> <span className="hidden sm:inline">Dosja</span>
+                  </Button>
                   <Button size="sm" variant="secondary" title="Historiku i marrëdhënies së punës" onClick={() => setHist(e)}>
                     <History className="h-4 w-4" />
                   </Button>
@@ -124,6 +133,7 @@ function EmployeesView({ client, list, loading, error }: { client: Client; list:
       <EmployeeDialog client={client} value={edit} onClose={() => setEdit(null)} />
       <EmployeeImportDialog client={client} existing={list} open={importing} onClose={() => setImporting(false)} />
       <HistoryDialog employee={hist} onClose={() => setHist(null)} />
+      {dossier && <EmployeeDossierDialog client={client} employee={dossier} role={role} photoUrl={photos[dossier.id]} onClose={() => setDossier(null)} />}
       {print && (
         <PrintPortal onDone={() => setPrint(null)}>
           <EmploymentContract client={client} e={print} />

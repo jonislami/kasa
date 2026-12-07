@@ -7,6 +7,7 @@ import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Td, Th }
 import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
 import { downloadSheets as downloadWorkbook } from './xls'
+import { PartnerOpenDocs } from './PartnerBalances'
 import { deletePartner, fetchPartners, fetchStatement, ROLE_LABEL, savePartner, type Partner, type PartnerInput, type PartnerRole, type StatementRow } from './api'
 
 export const EMPTY_PARTNER: PartnerInput = { role: 'customer', name: '', nui: '', fiscal_number: '', vat_number: '', address: '', city: '', country: 'Kosovë', phone: '', email: '', note: '' }
@@ -131,7 +132,7 @@ export function PartnersTab({ clientId, clientName, from, to }: { clientId: stri
           void qc.invalidateQueries({ queryKey: ['client', clientId, 'partners'] })
         }}
       />
-      <StatementDialog partner={statement} clientName={clientName} from={from} to={to} onClose={() => setStatement(null)} />
+      <StatementDialog clientId={clientId} partner={statement} clientName={clientName} from={from} to={to} onClose={() => setStatement(null)} />
     </Card>
   )
 }
@@ -207,7 +208,7 @@ export function PartnerDialog({
 }
 
 /** Kartela e partnerit: documents and payments with the running balance; print / Excel. */
-function StatementDialog({ partner, clientName, from, to, onClose }: { partner: Partner | null; clientName: string; from: string; to: string; onClose: () => void }) {
+function StatementDialog({ clientId, partner, clientName, from, to, onClose }: { clientId: string; partner: Partner | null; clientName: string; from: string; to: string; onClose: () => void }) {
   const [range, setRange] = useState({ from, to })
   useEffect(() => setRange({ from, to }), [from, to, partner?.id])
   const st = useQuery({ queryKey: ['statement', partner?.id, range.from, range.to], queryFn: () => fetchStatement(partner!.id, range.from, range.to), enabled: Boolean(partner) })
@@ -302,6 +303,7 @@ function StatementDialog({ partner, clientName, from, to, onClose }: { partner: 
           )}
         </div>
         {st.isLoading ? <p className="py-8 text-center text-muted">Duke ngarkuar…</p> : st.error ? <p className="text-sm text-warn-700">{(st.error as Error).message}</p> : table}
+        {partner && <PartnerOpenDocs clientId={clientId} partnerId={partner.id} role={partner.role} from={range.from} to={range.to} />}
       </Dialog>
       {printing &&
         createPortal(

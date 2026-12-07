@@ -9,6 +9,7 @@ import { formatDay } from '@/features/accounting/api'
 import { fetchDebts, type Client } from './api'
 import { DocDetailDialog } from './DocDetail'
 import { downloadSheets } from './xls'
+import { PartnerBalancesReport } from './PartnerBalances'
 
 const BUCKETS: { key: 'current' | 'd30' | 'd60' | 'd90' | 'older'; label: string }[] = [
   { key: 'current', label: 'Pa skaduar' },
@@ -20,6 +21,34 @@ const BUCKETS: { key: 'current' | 'd30' | 'd60' | 'd90' | 'older'; label: string
 
 /** What customers owe the client and what the client owes suppliers, by partner and age. */
 export function DebtsTab({ client, onChanged }: { client: Client; onChanged: () => void }) {
+  const [view, setView] = useState<'aging' | 'balances'>('aging')
+  const [balDoc, setBalDoc] = useState<string | null>(null)
+  const switcher = (
+    <div className="flex flex-wrap gap-2">
+      {(
+        [
+          ['aging', 'Gjendja dhe vjetërsia'],
+          ['balances', 'Saldot për periudhë'],
+        ] as const
+      ).map(([k, l]) => (
+        <button key={k} type="button" onClick={() => setView(k)} className={cn('flex h-10 items-center rounded-full border px-4 text-sm font-semibold', view === k ? 'border-brand-600 bg-brand-100 text-brand-600' : 'border-line bg-white text-muted')}>
+          {l}
+        </button>
+      ))}
+    </div>
+  )
+  if (view === 'balances')
+    return (
+      <div className="flex flex-col gap-4 md:gap-5">
+        {switcher}
+        <PartnerBalancesReport client={client} onOpenDoc={setBalDoc} />
+        <DocDetailDialog docId={balDoc} client={client} onClose={() => setBalDoc(null)} onEdit={() => setBalDoc(null)} onChanged={onChanged} />
+      </div>
+    )
+  return <AgingView client={client} onChanged={onChanged} switcher={switcher} />
+}
+
+function AgingView({ client, onChanged, switcher }: { client: Client; onChanged: () => void; switcher: React.ReactNode }) {
   const [side, setSide] = useState<'receivable' | 'payable'>('receivable')
   const [asOf, setAsOf] = useState(kosovoDateISO())
   const [openRow, setOpenRow] = useState<string | null>(null)
@@ -39,6 +68,7 @@ export function DebtsTab({ client, onChanged }: { client: Client; onChanged: () 
 
   return (
     <div className="flex flex-col gap-4 md:gap-5">
+      {switcher}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs
           value={side}
