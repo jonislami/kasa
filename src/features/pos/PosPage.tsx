@@ -166,6 +166,12 @@ function PosScreen() {
     localStorage.setItem(cartKey, JSON.stringify(cart))
   }, [cart, cartKey])
   const totals = useMemo(() => computeTotals(cart, { vatRegistered: vat }), [cart, vat])
+  // Salon: new lines are the signed-in worker's (another worker takes over with "Ndërro punëtorin"); an appointment
+  // being paid sets its own worker until its coupon is done
+  const emptyCartNow = cart.lines.length === 0
+  useEffect(() => {
+    if (salon && emptyCartNow && !appointment) setStaffId(profile.id)
+  }, [salon, emptyCartNow, appointment, profile.id])
 
   // ---------- UI state ----------
   const [search, setSearch] = useState('')
@@ -589,29 +595,6 @@ function PosScreen() {
     </div>
   )
 
-  // Salon: the worker new lines are added for (as in the design: "Punëtori: A B D").
-  const staffBar = salon && staff.length > 0 && (
-    <div className="flex items-center gap-2 overflow-x-auto">
-      <span className="shrink-0 text-sm font-medium text-muted">Punëtori:</span>
-      {staff.map((x) => (
-        <button
-          key={x.id}
-          type="button"
-          onClick={() => setStaffId(x.id)}
-          className={cn(
-            'flex shrink-0 items-center gap-2 rounded-full border bg-white py-1 pl-1 pr-3 text-sm font-semibold',
-            staffId === x.id ? 'border-2 border-ink' : 'border-line',
-          )}
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full text-xs text-white" style={{ background: staffColor(x.id, staff) }}>
-            {initials(x.full_name)}
-          </span>
-          {x.full_name.split(' ')[0]}
-        </button>
-      ))}
-    </div>
-  )
-
   const cartLines = (
     <ul className="divide-y divide-line">
       {cart.lines.map((l) => {
@@ -988,7 +971,6 @@ function PosScreen() {
             </Button>
             {toolbar}
           </div>
-          {staffBar}
         {offlineBanner}
           {messages}
           <CameraScanner active={camera} onCode={onScan} />
