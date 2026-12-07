@@ -294,7 +294,7 @@ export function BillingPanel({
                   )}
                   {i.doc_id && companyId && (
                     <Link
-                      to={`/klient/${companyId}/shitjet`}
+                      to="/kontabiliteti/shitjet"
                       title={`Në Librin e shitjes së zyrës${i.doc_no ? ` (${i.doc_no})` : ''}`}
                       aria-label="Te Libri i shitjes"
                       className="flex h-9 w-9 items-center justify-center rounded-ctl border border-line text-muted hover:text-brand-600"
@@ -343,7 +343,7 @@ export function BillingPanel({
       {companyId && (
         <p className="flex items-center gap-2 text-sm text-muted">
           <Landmark className="h-4 w-4" /> Pagesat nga banka: importo ekstraktin te{' '}
-          <Link className="font-semibold text-brand-600" to={`/klient/${companyId}/banka`}>
+          <Link className="font-semibold text-brand-600" to="/kontabiliteti/banka">
             Librat e zyrës → Arka dhe banka
           </Link>
           ; pagesat e qarta lidhen vetë me faturat, të paqartat mbeten për kontroll.

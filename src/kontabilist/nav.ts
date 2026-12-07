@@ -141,11 +141,29 @@ export const OFFICE_NAV: { to: string; label: string; icon: LucideIcon; end?: bo
   { to: '/zyra', label: 'Zyra dhe ekipi', icon: Users },
 ]
 
+/**
+ * The office's own books (Kontabiliteti i zyrës, /kontabiliteti): its pages come first, then the menu of a company
+ * (sales, purchases, bank, payroll…) for the office itself. 'zyra', 'faturimi' and 'klienti' are for the clients only
+ * (the office's details come from Zyra dhe ekipi).
+ */
+export const OFFICE_MENU: MenuGroup = {
+  group: 'Kontabiliteti i zyrës',
+  items: [
+    { key: 'permbledhja', label: 'Pasqyra e zyrës', icon: LayoutGrid, keywords: 'faturuar arketuar borxh zyra' },
+    { key: 'kontratat', label: 'Kontratat me klientët', icon: FileText, keywords: 'kontrate tarife' },
+    { key: 'punet', label: 'Punët e kryera', icon: Briefcase, keywords: 'pune sherbim miratim' },
+    { key: 'faturat', label: 'Faturimi i klientëve', icon: Receipt, keywords: 'fature klient faturim automatik' },
+    { key: 'shpenzimet', label: 'Shpenzimet e zyrës', icon: HandCoins, keywords: 'qira shpenzim periodik' },
+  ],
+}
+export const OFFICE_TAB_KEYS = OFFICE_MENU.items.map((i) => i.key)
+export const OFFICE_HIDDEN = ['zyra', 'faturimi', 'klienti']
+
 /** Whether a menu page is shown for the company: Arka pages need the KontoSef link, the VAT return needs VAT registration. */
 export const menuShows = (i: MenuItem, c: { linked: boolean; vat: boolean }) => (!i.kasaOnly || c.linked) && (!i.vatOnly || c.vat)
 
 export function menuItem(key: string): { item: MenuItem; group: string } | null {
-  for (const g of MENU) {
+  for (const g of [OFFICE_MENU, ...MENU]) {
     const item = g.items.find((i) => i.key === key)
     if (item) return { item, group: g.group }
   }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Download, Link2, Pencil, Unlink } from 'lucide-react'
 import { useAuth } from '@/app/AuthProvider'
@@ -37,10 +37,17 @@ import { BrandCard } from './BrandCard'
 import { BillingTab } from './BillingTab'
 import { CompanyDocsTab } from './CompanyDocsTab'
 import { HrTab } from './HrTab'
+import { OfficeTab, type OfficeTabKey } from './OfficePanels'
+import { OFFICE_HIDDEN, OFFICE_TAB_KEYS } from './nav'
 import { useHotkey } from './shortcuts'
 
-type TabKey = 'kontrolli' | 'dokumentet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
-const TABS: { key: TabKey; label: string; kasaOnly?: boolean }[] = [
+type TabKey = OfficeTabKey | 'kontrolli' | 'dokumentet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
+const TABS: { key: TabKey; label: string; kasaOnly?: boolean; officeOnly?: boolean }[] = [
+  { key: 'permbledhja', label: 'Pasqyra e zyrës', officeOnly: true },
+  { key: 'kontratat', label: 'Kontratat me klientët', officeOnly: true },
+  { key: 'punet', label: 'Punët e kryera', officeOnly: true },
+  { key: 'faturat', label: 'Faturimi i klientëve', officeOnly: true },
+  { key: 'shpenzimet', label: 'Shpenzimet e zyrës', officeOnly: true },
   { key: 'paneli', label: 'Paneli' },
   { key: 'pasqyra', label: 'Pasqyra' },
   { key: 'shitjet', label: 'Shitjet' },
@@ -89,9 +96,16 @@ function initialPeriod(): Period {
   return shiftPeriod(periodOf('month'), -1)
 }
 
-export function ClientPage({ me }: { me: AccMe }) {
-  const { id = '', tab: tabParam } = useParams()
+/**
+ * One company's books. With officeId: the office's own books under /kontabiliteti, with the pages of
+ * Kontabiliteti i zyrës before the company menu.
+ */
+export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
+  const { id: paramId = '', tab: tabParam } = useParams()
+  const id = officeId ?? paramId
+  const base = officeId ? '/kontabiliteti' : `/klient/${id}`
   const navigate = useNavigate()
+  const go = (t: string) => navigate(officeId ? `${base}/${t}` : t === 'paneli' ? base : `${base}/${t}`)
   const qc = useQueryClient()
   const { ctx } = useAuth()
   const [period, setPeriod] = useState<Period>(initialPeriod)
@@ -141,24 +155,26 @@ export function ClientPage({ me }: { me: AccMe }) {
 
   const scope = useMemo<BooksScope>(
     () => ({
-      link: (t) => (t === 'paneli' ? `/klient/${id}` : `/klient/${id}/${t === 'arka' && !linked ? 'pasqyra' : t}`),
+      link: (t) => (t === 'paneli' && !officeId ? base : `${base}/${t === 'arka' && !linked ? 'pasqyra' : t}`),
       setStatus: (month, status) => setClientPeriod(id, month, status),
       invalidate: refresh,
       kasa: linked,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [id, linked],
+    [id, linked, base],
   )
 
   // Alt+← / Alt+→: previous / next period on the pages that have one
   useHotkey('alt+arrowleft', () => setPeriod((p) => shiftPeriod(p, -1)))
   useHotkey('alt+arrowright', () => setPeriod((p) => (periodRange(p).to >= kosovoDateISO() ? p : shiftPeriod(p, 1))))
 
-  const tab = TABS.find((t) => t.key === (tabParam ?? 'paneli'))
-  if (!tab || (tab.kasaOnly && books.data && !linked)) return <Navigate to={`/klient/${id}`} replace />
+  const tab = TABS.find((t) => t.key === (tabParam ?? (officeId ? 'permbledhja' : 'paneli')))
+  // the office's company opens only as the office's books
+  if (!officeId && client?.is_office) return <Navigate to={`/kontabiliteti/${tabParam ?? ''}`} replace />
+  if (!tab || (tab.kasaOnly && books.data && !linked) || (tab.officeOnly && !officeId) || (officeId && OFFICE_HIDDEN.includes(tab.key))) return <Navigate to={base} replace />
   // the VAT pages are only for a company registered for VAT (the menu hides them for the others)
   if (client && !client.vat_registered && (tab.key === 'tvsh' || tab.key === 'tvsh_permbledhje'))
-    return <Navigate to={`/klient/${id}/${tab.key === 'tvsh' ? 'tatimet' : 'pasqyra'}`} replace />
+    return <Navigate to={`${base}/${tab.key === 'tvsh' ? 'tatimet' : 'pasqyra'}`} replace />
 
   const s = books.data?.summary
   const isCurrent = range.to >= kosovoDateISO()
@@ -184,7 +200,7 @@ export function ClientPage({ me }: { me: AccMe }) {
   }
 
   const toolbar =
-    ['klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi', 'dokumentet'].includes(tab.key) ? undefined : (
+    [...OFFICE_TAB_KEYS, 'klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi', 'dokumentet'].includes(tab.key) ? undefined : (
       <>
         <PeriodPicker period={period} onChange={setPeriod} disableNext={isCurrent} />
         <Button variant="secondary" onClick={() => void exportAll()} disabled={!s} loading={exporting}>
@@ -217,16 +233,8 @@ export function ClientPage({ me }: { me: AccMe }) {
       ) : (
         <BooksScopeProvider value={scope}>
           <div className="flex flex-col gap-4 md:gap-5">
-            {client.is_office && (
-              <p className="rounded-ctl border border-brand-600/30 bg-brand-100 px-4 py-2.5 text-sm text-ink">
-                <b>Librat e zyrës suaj</b>, jo të një klienti. Faturat e klientëve, kontratat dhe shpenzimet periodike menaxhohen te{' '}
-                <Link to="/kontabiliteti" className="font-semibold text-brand-600 hover:underline">
-                  Kontabiliteti i zyrës
-                </Link>
-                .
-              </p>
-            )}
-            {tab.key === 'paneli' && <DashboardTab client={client} onGo={(t) => navigate(`/klient/${id}/${t}`)} />}
+            {tab.officeOnly && officeId && <OfficeTab tab={tab.key as OfficeTabKey} me={me} companyId={officeId} />}
+            {tab.key === 'paneli' && <DashboardTab client={client} onGo={(t) => go(t)} />}
             {tab.key === 'pasqyra' && <OverviewTab s={s} period={period} />}
             {tab.key === 'banka' && <BankTab client={client} from={range.from} to={range.to} onChanged={refresh} />}
             {tab.key === 'shitjet' && (
@@ -272,7 +280,7 @@ export function ClientPage({ me }: { me: AccMe }) {
             {tab.key === 'partneret' && <PartnersTab clientId={client.id} clientName={client.name} from={range.from} to={range.to} />}
             {tab.key === 'borxhet' && <DebtsTab client={client} onChanged={refresh} />}
             {tab.key === 'tvsh' && <VatFormTab client={client} />}
-            {tab.key === 'kontrolli' && <ComplianceTab client={client} onGo={(t) => navigate(`/klient/${id}/${t}`)} />}
+            {tab.key === 'kontrolli' && <ComplianceTab client={client} onGo={(t) => go(t)} />}
             {tab.key === 'tvsh_permbledhje' && <VatTab s={s} period={period} />}
             {tab.key === 'konto' && <CoaTab client={client} />}
             {tab.key === 'ditari' && <JournalTab client={client} from={range.from} to={range.to} />}
@@ -292,7 +300,7 @@ export function ClientPage({ me }: { me: AccMe }) {
             {tab.key === 'punonjesit' && <HrTab client={client} view="employees" />}
             {tab.key === 'vijueshmeria' && <HrTab client={client} view="attendance" />}
             {tab.key === 'pushimet' && <HrTab client={client} view="leaves" />}
-            {tab.key === 'tatimet' && <TaxesTab client={client} onGo={(t) => navigate(`/klient/${id}/${t}`)} />}
+            {tab.key === 'tatimet' && <TaxesTab client={client} onGo={(t) => go(t)} />}
             {tab.key === 'fitimi' && <ProfitTab s={s} />}
             {tab.key === 'arka' && linked && <CashTab s={s} />}
             {tab.key === 'stoku' && linked && (kasaOpen && books.data?.kasa ? <StockTab s={books.data.kasa} /> : <p className="py-10 text-center text-muted">Duke hapur të dhënat e KontoSef-it…</p>)}
