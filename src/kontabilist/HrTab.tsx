@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, ChevronLeft, ChevronRight, FileSignature, FileSpreadsheet, FileText, FolderOpen, History, Plus, Printer, Trash2, Upload, UserPlus } from 'lucide-react'
+import { Camera, CalendarCheck, ChevronLeft, ChevronRight, FileSignature, FileSpreadsheet, FileText, FolderOpen, History, Plus, Printer, Trash2, Upload, UserPlus } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, DecimalInput } from '@/components/ui'
 import { parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
@@ -17,6 +17,7 @@ import { downloadSheets } from './xls'
 import { EmployeeImportDialog } from './EmployeeImport'
 import { downloadContract, downloadLeaveDecision } from './officeFormsApi'
 import { EmployeeAvatar, EmployeeDossierDialog, usePhotoUrls, type OfficeRole } from './EmployeeDossier'
+import { setEmployeePhoto } from './daily'
 
 export type HrView = 'employees' | 'attendance' | 'leaves'
 
@@ -130,7 +131,7 @@ function EmployeesView({ client, role, list, loading, error }: { client: Client;
           Kontrata e {contract.data.name} u shkarkua. Mbetën bosh (si në formular): {contract.data.missing.join(', ')}. Plotësoji te të dhënat e punonjësit ose me dorë.
         </p>
       )}
-      <EmployeeDialog client={client} value={edit} onClose={() => setEdit(null)} />
+      <EmployeeDialog client={client} value={edit} photoUrl={edit?.id ? photos[edit.id] : undefined} onClose={() => setEdit(null)} />
       <EmployeeImportDialog client={client} existing={list} open={importing} onClose={() => setImporting(false)} />
       <HistoryDialog employee={hist} onClose={() => setHist(null)} />
       {dossier && <EmployeeDossierDialog client={client} employee={dossier} role={role} photoUrl={photos[dossier.id]} onClose={() => setDossier(null)} />}
@@ -143,22 +144,40 @@ function EmployeesView({ client, role, list, loading, error }: { client: Client;
   )
 }
 
-function EmployeeDialog({ client, value, onClose }: { client: Client; value: Partial<Employee> | null; onClose: () => void }) {
+function EmployeeDialog({ client, value, photoUrl, onClose }: { client: Client; value: Partial<Employee> | null; photoUrl?: string; onClose: () => void }) {
   const qc = useQueryClient()
   const [f, setF] = useState<Partial<Employee>>({})
   const [note, setNote] = useState('')
+  // the photo: a new file to upload after saving, or 'remove'
+  const [photo, setPhoto] = useState<File | 'remove' | null>(null)
+  const preview = useMemo(() => (photo instanceof File ? URL.createObjectURL(photo) : null), [photo])
+  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
+  const photoRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (value) {
       setF(value)
       setNote('')
+      setPhoto(null)
     }
   }, [value])
   const save = useMutation({
-    mutationFn: () => saveEmployee(client.id, { ...f, ...(note.trim() ? ({ history_note: note.trim() } as Partial<Employee>) : {}) }),
+    mutationFn: async () => {
+      const id = await saveEmployee(client.id, { ...f, ...(note.trim() ? ({ history_note: note.trim() } as Partial<Employee>) : {}) })
+      if (!photo || !id) return
+      try {
+        await setEmployeePhoto(client.id, id, photo === 'remove' ? null : photo)
+      } catch (e) {
+        // the employee is saved: keep its id so "Ruaj" again does not add it twice
+        setF((x) => ({ ...x, id }))
+        setNote('')
+        throw new Error(`Punonjësi u ruajt, por fotografia jo: ${(e as Error).message}`)
+      }
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['client', client.id] })
       onClose()
     },
+    onError: () => void qc.invalidateQueries({ queryKey: ['client', client.id] }),
   })
   if (!value) return null
   const s = (k: keyof Employee) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
@@ -186,6 +205,33 @@ function EmployeeDialog({ client, value, onClose }: { client: Client; value: Par
     >
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Section title="Të dhënat personale" />
+        <div className="flex items-center gap-4 sm:col-span-2 lg:col-span-3">
+          <EmployeeAvatar e={{ first_name: f.first_name ?? '', last_name: f.last_name ?? '' }} url={preview ?? (photo === 'remove' ? undefined : photoUrl)} size={72} />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => photoRef.current?.click()}>
+                <Camera className="h-4 w-4" /> {preview || (photoUrl && photo !== 'remove') ? 'Ndrysho foton' : 'Ngarko foton'}
+              </Button>
+              {(preview || (photoUrl && photo !== 'remove')) && (
+                <Button size="sm" variant="ghost" className="text-warn-700" onClick={() => setPhoto(photoUrl ? 'remove' : null)}>
+                  Hiqe
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted">{preview ? 'Fotografia ruhet bashkë me punonjësin.' : 'JPG ose PNG; ruhet katror, deri 512 px.'}</p>
+          </div>
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) setPhoto(file)
+            }}
+          />
+        </div>
         <Input label="Emri" value={f.first_name ?? ''} onChange={s('first_name')} />
         <Input label="Mbiemri" value={f.last_name ?? ''} onChange={s('last_name')} />
         <Input label="Nr. personal (10 shifra)" inputMode="numeric" maxLength={10} value={f.personal_no ?? ''} onChange={(e) => setF({ ...f, personal_no: e.target.value.replace(/\D/g, '') })} />
