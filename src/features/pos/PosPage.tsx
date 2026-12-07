@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Camera, ClipboardList, Minus, PauseCircle, Pencil, Plus, ScanLine, Search, Trash2, WifiOff, X, type LucideIcon } from 'lucide-react'
+import { BookOpen, Camera, ClipboardList, Minus, UserRound, PauseCircle, Pencil, Plus, ScanLine, Search, Trash2, WifiOff, X, type LucideIcon } from 'lucide-react'
 import { useBusiness } from '@/app/AuthProvider'
 import { Button, Dialog, Select } from '@/components/ui'
 import { hasModule, isManagerRole } from '@/lib/business'
@@ -18,6 +18,7 @@ import { CameraScanner, CashDialog, DiscountDialog, LineDialog } from './dialogs
 import { enqueueSale, loadCatalog, loadHeld, nextOfflineNo, saveCatalog, saveHeld, useOfflineQueue, type HeldCart } from './offline'
 import { PrintArea, Receipt } from './Receipt'
 import { QuickProductDialog } from './QuickProductDialog'
+import { SwitchWorkerDialog } from './SwitchWorkerDialog'
 import { ManageProductsDialog } from './ManageProductsDialog'
 import { BookEntryDialog, type BookEntry } from './BookEntryDialog'
 import { EcouponButton } from './EcouponDialog'
@@ -50,7 +51,13 @@ function variantSummary(p: PosProduct): string {
   return [s ? `${s} madhësi` : null, c ? `${c} ngjyra` : null].filter(Boolean).join(' · ') || 'variante'
 }
 
+/** The till of the signed-in worker: after "Ndërro punëtorin" it opens again, fresh, in the new worker's name. */
 export function PosPage() {
+  const { profile } = useBusiness()
+  return <PosScreen key={profile.id} />
+}
+
+function PosScreen() {
   const { business, profile } = useBusiness()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -176,6 +183,7 @@ export function PosPage() {
   const [phoneView, setPhoneView] = useState<'products' | 'coupon'>('products')
   const [receipt, setReceipt] = useState<Sale | null>(null)
   const [heldOpen, setHeldOpen] = useState(false)
+  const [switchOpen, setSwitchOpen] = useState(false)
   const [held, setHeld] = useState<HeldCart[]>(() => loadHeld(business.id))
   const [printSale, setPrintSale] = useState<{ sale: Sale; copy: boolean } | null>(null)
 
@@ -669,6 +677,25 @@ export function PosPage() {
 
   const toolbar = (
     <div className="flex items-center gap-2 overflow-x-auto">
+      {/* the worker selling now (every new sale is theirs); the next worker takes over here with their PIN */}
+      {isSefApp && (
+        <button
+          type="button"
+          onClick={() => setSwitchOpen(true)}
+          title="Ndërro punëtorin – tjetri vazhdon në këtë arkë me PIN-in e vet"
+          className="flex h-[56px] shrink-0 items-center gap-2.5 rounded-xl border border-line bg-white pl-2 pr-3 text-left hover:bg-bg"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[13px] font-semibold text-brand-600">
+            {initials(profile.full_name || '?')}
+          </span>
+          <span className="min-w-0 leading-tight">
+            <span className="block max-w-[140px] truncate text-sm font-semibold">{profile.full_name || 'Punëtori'}</span>
+            <span className="flex items-center gap-1 text-[12px] font-semibold text-brand-600">
+              <UserRound className="h-3.5 w-3.5" /> {tr('Ndërro punëtorin', lang)}
+            </span>
+          </span>
+        </button>
+      )}
       {canAddProduct && (
         <ToolButton icon={Plus} label={tr('Shto', lang)} primary title={business.type === 'salon' ? 'Shto shërbimin' : 'Shto produktin'} onClick={() => setQuickAdd({ barcode: null })} />
       )}
@@ -900,6 +927,7 @@ export function PosPage() {
           </div>
         )}
       </Dialog>
+      <SwitchWorkerDialog open={switchOpen} onClose={() => setSwitchOpen(false)} currentId={profile.id} cartOpen={cart.lines.length > 0 || busy} />
       <Dialog open={heldOpen} onClose={() => setHeldOpen(false)} title="Faturat në pritje" width="md:max-w-[460px]">
         {held.length === 0 ? (
           <p className="py-6 text-center text-muted">Asnjë faturë në pritje. Përdor "Ruaj në pritje" (F4) kur klienti kthehet më vonë.</p>

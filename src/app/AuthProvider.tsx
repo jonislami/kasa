@@ -5,7 +5,7 @@ import type { Session } from '@supabase/supabase-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import { cacheOwnerChanged, forgetCache } from '@/lib/queryPersist'
-import { getLink, pinLogin } from '@/lib/deviceLink'
+import { getLink, pinLogin, PinLoginError } from '@/lib/deviceLink'
 import type { BusinessType, Role } from '@/lib/business'
 
 export interface Profile {
@@ -75,6 +75,11 @@ interface AuthValue {
   signIn: (email: string, password: string, remember: boolean) => Promise<string | null>
   /** SEF app without internet: a worker whose PIN was checked on this device works with the last known data. */
   signInOffline: (userId: string, pin: string) => void
+  /**
+   * SEF app, till screen: another worker takes over with their PIN, without signing out first. Needs internet: the
+   * server checks the PIN and the worker's access to this device's till, then the session becomes theirs.
+   */
+  switchWorker: (userId: string, pin: string) => Promise<void>
   signOut: () => Promise<void>
   refresh: () => void
 }
@@ -248,6 +253,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOfflineUser({ userId: uid, pin })
   }, [])
 
+  const switchWorker = useCallback(
+    async (uid: string, pin: string) => {
+      const link = await getLink()
+      if (!link) throw new PinLoginError('device', 'Kjo pajisje nuk është e lidhur me biznesin.')
+      const from = session?.user.id ?? offlineUser?.userId ?? null
+      await pinLogin(link, uid, pin)
+      setOfflineUser(null)
+      // the trail of who worked at this till and when (the new session writes it)
+      void supabase.rpc('log_action', { p_action: 'worker_switch', p_entity: 'auth', p_entity_id: uid, p_details: { from, device_id: link.device_id } })
+    },
+    [session?.user.id, offlineUser?.userId],
+  )
+
   const signOut = useCallback(async () => {
     setOfflineUser(null)
     // the SEF app keeps the worker's last context: it is what lets the worker sign in again without internet
@@ -285,10 +303,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       error: ctxQuery.error ? (ctxQuery.error as Error).message : null,
       signIn,
       signInOffline,
+      switchWorker,
       signOut,
       refresh,
     }
-  }, [sessionLoaded, session, offlineUser, ctxQuery.data, ctxQuery.isError, ctxQuery.error, signIn, signInOffline, signOut, refresh])
+  }, [sessionLoaded, session, offlineUser, ctxQuery.data, ctxQuery.isError, ctxQuery.error, signIn, signInOffline, switchWorker, signOut, refresh])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

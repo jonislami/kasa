@@ -109,6 +109,11 @@ export function syncQueue(onSent?: (s: Sale) => void): Promise<void> {
   return syncing
 }
 
+/** Offline sales still waiting to be sent (not the ones the server refused). */
+export function unsentCount(): number {
+  return state.pending.filter((p) => !p.rejected).length
+}
+
 export async function discardQueued(clientId: string) {
   await device.storage.remove(PREFIX + clientId)
   await loadPending()
