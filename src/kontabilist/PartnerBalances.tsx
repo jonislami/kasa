@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Printer, Scale } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileText, Printer, Scale } from 'lucide-react'
 import { Button, Card, DateInput, EmptyState, Select, Tabs } from '@/components/ui'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
-import { fetchPartners, type Client } from './api'
+import { fetchPartners, type Client, type Partner } from './api'
+import { StatementDialog } from './PartnersTab'
 import { DailyNotMigrated, fetchPartnerBalances, type OpenDoc, type PartnerBalance } from './daily'
 import { downloadSheets } from './xls'
 
@@ -59,7 +60,9 @@ export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; o
   const [partner, setPartner] = useState('')
   const [openRow, setOpenRow] = useState<string | null>(null)
   const [printing, setPrinting] = useState(false)
+  const [card, setCard] = useState<Partner | null>(null)
   const partners = useQuery({ queryKey: ['client', client.id, 'partners'], queryFn: () => fetchPartners(client.id) })
+  const openCard = (id: string | null) => setCard((id && partners.data?.find((p) => p.id === id)) || null)
   const bal = useQuery({
     queryKey: ['client', client.id, 'partner-balances', side, range.from, range.to, partner],
     queryFn: () => fetchPartnerBalances(client.id, side as Side, range.from, range.to, partner || null),
@@ -122,7 +125,7 @@ export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; o
           const key = p.partner_id ?? p.name
           const open = openRow === key || print
           return (
-            <PartnerRows key={key} p={p} open={open} print={print} onToggle={() => setOpenRow(openRow === key ? null : key)} onOpenDoc={onOpenDoc} />
+            <PartnerRows key={key} p={p} open={open} print={print} onToggle={() => setOpenRow(openRow === key ? null : key)} onOpenDoc={onOpenDoc} onCard={() => openCard(p.partner_id)} />
           )
         })}
       </tbody>
@@ -151,7 +154,14 @@ export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; o
       ]}
     />
   )
-  if (side === 'net') return <NetBalances client={client} tabs={tabs} range={range} setRange={setRange} />
+  const cardDialog = <StatementDialog clientId={client.id} partner={card} clientName={client.name} from={range.from} to={range.to} onClose={() => setCard(null)} />
+  if (side === 'net')
+    return (
+      <>
+        <NetBalances client={client} tabs={tabs} range={range} setRange={setRange} onCard={openCard} />
+        {cardDialog}
+      </>
+    )
 
   return (
     <div className="flex flex-col gap-4">
@@ -163,9 +173,18 @@ export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; o
           <Select
             label={side === 'receivable' ? 'Klienti' : 'Furnitori'}
             value={partner}
-            onChange={(e) => setPartner(e.target.value)}
+            onChange={(e) => {
+              setPartner(e.target.value)
+              // one partner chosen: its card is the report of that partner
+              openCard(e.target.value || null)
+            }}
             options={[{ value: '', label: `${who} – të gjithë` }, ...options.map((p) => ({ value: p.id, label: p.name }))]}
           />
+          {partner && (
+            <Button variant="secondary" onClick={() => openCard(partner)}>
+              <FileText className="h-4 w-4" /> Kartela / raporti
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => void xlsx()} disabled={!list.length}>
             Excel
           </Button>
@@ -215,11 +234,12 @@ export function PartnerBalancesReport({ client, onOpenDoc }: { client: Client; o
           </div>,
           document.body,
         )}
+      {cardDialog}
     </div>
   )
 }
 
-function PartnerRows({ p, open, print, onToggle, onOpenDoc }: { p: PartnerBalance; open: boolean; print: boolean; onToggle: () => void; onOpenDoc: (id: string) => void }) {
+function PartnerRows({ p, open, print, onToggle, onOpenDoc, onCard }: { p: PartnerBalance; open: boolean; print: boolean; onToggle: () => void; onOpenDoc: (id: string) => void; onCard: () => void }) {
   return (
     <>
       <tr className={cn('border-t border-line', !print && 'cursor-pointer hover:bg-[#F9FAFB]')} onClick={print ? undefined : onToggle}>
@@ -227,7 +247,22 @@ function PartnerRows({ p, open, print, onToggle, onOpenDoc }: { p: PartnerBalanc
           <div className="flex items-center gap-2">
             {!print && (p.open_docs.length ? open ? <ChevronDown className="h-4 w-4 text-muted" /> : <ChevronRight className="h-4 w-4 text-muted" /> : <span className="w-4" />)}
             <div>
-              <div className="font-medium">{p.name}</div>
+              <div className="font-medium">
+                {p.name}
+                {!print && p.partner_id && (
+                  <button
+                    type="button"
+                    title="Kartela – raporti i partnerit"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onCard()
+                    }}
+                    className="ml-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-brand-600 hover:bg-brand-100"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> Kartela
+                  </button>
+                )}
+              </div>
               <div className="text-xs text-muted">
                 {p.nui ? `NUI ${p.nui} · ` : ''}
                 {p.docs} fatura në periudhë{p.open_docs.length ? ` · ${p.open_docs.length} të hapura` : ''}
@@ -298,11 +333,13 @@ function NetBalances({
   tabs,
   range,
   setRange,
+  onCard,
 }: {
   client: Client
   tabs: React.ReactNode
   range: { from: string; to: string }
   setRange: (r: { from: string; to: string }) => void
+  onCard: (partnerId: string | null) => void
 }) {
   const [onlyBoth, setOnlyBoth] = useState(true)
   const [printing, setPrinting] = useState(false)
@@ -377,9 +414,17 @@ function NetBalances({
       </thead>
       <tbody>
         {list.map((r) => (
-          <tr key={r.key} className="border-t border-line">
+          <tr
+            key={r.key}
+            className={cn('border-t border-line', !print && r.partner_id && 'cursor-pointer hover:bg-[#F9FAFB]')}
+            title={!print && r.partner_id ? 'Hap kartelën – raportin e partnerit' : undefined}
+            onClick={print || !r.partner_id ? undefined : () => onCard(r.partner_id)}
+          >
             <td className={cn('py-2.5', print ? 'pl-0' : 'pl-5')}>
-              <div className="font-medium">{r.name}</div>
+              <div className="font-medium">
+                {r.name}
+                {!print && r.partner_id && <FileText className="ml-1.5 inline h-3.5 w-3.5 text-brand-600" />}
+              </div>
               {r.nui && <div className="text-xs text-muted">NUI {r.nui}</div>}
             </td>
             <td className="text-right tabular-nums">
