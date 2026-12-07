@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Plus, Trash2, UserPlus } from 'lucide-react'
-import { Button, Dialog, Input, Select, Tabs, DecimalInput } from '@/components/ui'
+import { Button, Dialog, Input, Select, Tabs, DecimalInput, formatDayDate } from '@/components/ui'
 import { kosovoDateISO } from '@/lib/clock'
 import { formatEUR } from '@/lib/money'
 import type { VatCode } from '@/lib/vat'
@@ -275,7 +275,7 @@ export function InvoiceEditor({
               }}
               options={[
                 { value: '', label: originals.isLoading ? 'Duke ngarkuar…' : 'Zgjidh faturën' },
-                ...(originals.data ?? []).filter((d) => d.doc_type === 'invoice').map((d) => ({ value: d.id, label: `${d.doc_no ?? '—'} · ${d.doc_date} · ${d.partner_name ?? ''} · ${formatEUR(d.total)}` })),
+                ...(originals.data ?? []).filter((d) => d.doc_type === 'invoice').map((d) => ({ value: d.id, label: `${d.doc_no ?? '—'} · ${formatDayDate(d.doc_date)} · ${d.partner_name ?? ''} · ${formatEUR(d.total)}` })),
               ]}
             />
           )}
