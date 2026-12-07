@@ -7,7 +7,7 @@ import { LogoMark } from '@/components/Logo'
 import { cn } from '@/lib/cn'
 import type { AccMe, Client } from './api'
 import { GlobalSearch } from './GlobalSearch'
-import { MENU, OFFICE_HIDDEN, OFFICE_MENU, OFFICE_NAV, menuItem, menuShows } from './nav'
+import { MENU, OFFICE_NAV, menuItem, menuShows } from './nav'
 import { PasswordDialog } from './PasswordDialog'
 import { ShortcutsDialog } from './shortcuts'
 import { fetchOfficeProfile } from './work'
@@ -93,14 +93,9 @@ export function Frame({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // the office's own books: its pages first, then the company menu (without what only clients have)
-  const isOffice = Boolean(client?.is_office)
   const groups = useMemo(
-    () =>
-      (isOffice ? [OFFICE_MENU, ...MENU] : MENU)
-        .map((g) => ({ ...g, items: g.items.filter((i) => menuShows(i, { linked, vat: Boolean(client?.vat_registered) }) && !(isOffice && OFFICE_HIDDEN.includes(i.key))) }))
-        .filter((g) => g.items.length),
-    [linked, client?.vat_registered, isOffice],
+    () => MENU.map((g) => ({ ...g, items: g.items.filter((i) => menuShows(i, { linked, vat: Boolean(client?.vat_registered) })) })).filter((g) => g.items.length),
+    [linked, client?.vat_registered],
   )
   const here = active ? menuItem(active) : null
 
@@ -109,7 +104,7 @@ export function Frame({
     navigate('/login', { replace: true })
   }
 
-  const link = (key: string) => (isOffice ? `/kontabiliteti/${key}` : key === 'paneli' ? `/klient/${id}` : `/klient/${id}/${key}`)
+  const link = (key: string) => (key === 'paneli' ? `/klient/${id}` : `/klient/${id}/${key}`)
   const narrow = rail && !drawer
 
   const nav = (
@@ -122,7 +117,7 @@ export function Frame({
             end={i.end}
             title={narrow ? i.label : undefined}
             className={({ isActive }) =>
-              cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px] font-semibold text-[#101828]', isActive && (!client || isOffice) ? 'bg-[#E8EFFC]' : 'hover:bg-[#F2F4F7]', narrow && 'justify-center px-0')
+              cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px] font-semibold text-[#101828]', isActive && !client ? 'bg-[#E8EFFC]' : 'hover:bg-[#F2F4F7]', narrow && 'justify-center px-0')
             }
           >
             <i.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />

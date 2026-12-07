@@ -38,17 +38,10 @@ import { BillingTab } from './BillingTab'
 import { CompanyDocsTab } from './CompanyDocsTab'
 import { VehiclesTab } from './VehiclesTab'
 import { HrTab } from './HrTab'
-import { OfficeTab, type OfficeTabKey } from './OfficePanels'
-import { OFFICE_HIDDEN, OFFICE_TAB_KEYS } from './nav'
 import { useHotkey } from './shortcuts'
 
-type TabKey = OfficeTabKey | 'kontrolli' | 'dokumentet' | 'automjetet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
-const TABS: { key: TabKey; label: string; kasaOnly?: boolean; officeOnly?: boolean }[] = [
-  { key: 'permbledhja', label: 'Pasqyra e zyrës', officeOnly: true },
-  { key: 'kontratat', label: 'Kontratat me klientët', officeOnly: true },
-  { key: 'punet', label: 'Punët e kryera', officeOnly: true },
-  { key: 'faturat', label: 'Faturimi i klientëve', officeOnly: true },
-  { key: 'shpenzimet', label: 'Shpenzimet e zyrës', officeOnly: true },
+type TabKey = 'kontrolli' | 'dokumentet' | 'automjetet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
+const TABS: { key: TabKey; label: string; kasaOnly?: boolean }[] = [
   { key: 'paneli', label: 'Paneli' },
   { key: 'pasqyra', label: 'Pasqyra' },
   { key: 'shitjet', label: 'Shitjet' },
@@ -98,16 +91,12 @@ function initialPeriod(): Period {
   return shiftPeriod(periodOf('month'), -1)
 }
 
-/**
- * One company's books. With officeId: the office's own books under /kontabiliteti, with the pages of
- * Kontabiliteti i zyrës before the company menu.
- */
-export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
-  const { id: paramId = '', tab: tabParam } = useParams()
-  const id = officeId ?? paramId
-  const base = officeId ? '/kontabiliteti' : `/klient/${id}`
+/** One company's books. */
+export function ClientPage({ me }: { me: AccMe }) {
+  const { id = '', tab: tabParam } = useParams()
+  const base = `/klient/${id}`
   const navigate = useNavigate()
-  const go = (t: string) => navigate(officeId ? `${base}/${t}` : t === 'paneli' ? base : `${base}/${t}`)
+  const go = (t: string) => navigate(t === 'paneli' ? base : `${base}/${t}`)
   const qc = useQueryClient()
   const { ctx } = useAuth()
   const [period, setPeriod] = useState<Period>(initialPeriod)
@@ -157,7 +146,7 @@ export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
 
   const scope = useMemo<BooksScope>(
     () => ({
-      link: (t) => (t === 'paneli' && !officeId ? base : `${base}/${t === 'arka' && !linked ? 'pasqyra' : t}`),
+      link: (t) => (t === 'paneli' ? base : `${base}/${t === 'arka' && !linked ? 'pasqyra' : t}`),
       setStatus: (month, status) => setClientPeriod(id, month, status),
       invalidate: refresh,
       kasa: linked,
@@ -170,10 +159,10 @@ export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
   useHotkey('alt+arrowleft', () => setPeriod((p) => shiftPeriod(p, -1)))
   useHotkey('alt+arrowright', () => setPeriod((p) => (periodRange(p).to >= kosovoDateISO() ? p : shiftPeriod(p, 1))))
 
-  const tab = TABS.find((t) => t.key === (tabParam ?? (officeId ? 'permbledhja' : 'paneli')))
-  // the office's company opens only as the office's books
-  if (!officeId && client?.is_office) return <Navigate to={`/kontabiliteti/${tabParam ?? ''}`} replace />
-  if (!tab || (tab.kasaOnly && books.data && !linked) || (tab.officeOnly && !officeId) || (officeId && OFFICE_HIDDEN.includes(tab.key))) return <Navigate to={base} replace />
+  const tab = TABS.find((t) => t.key === (tabParam ?? 'paneli'))
+  // the office's own company (0062) is not a client: it does not open
+  if (client?.is_office) return <Navigate to="/" replace />
+  if (!tab || (tab.kasaOnly && books.data && !linked)) return <Navigate to={base} replace />
   // the VAT pages are only for a company registered for VAT (the menu hides them for the others)
   if (client && !client.vat_registered && (tab.key === 'tvsh' || tab.key === 'tvsh_permbledhje'))
     return <Navigate to={`${base}/${tab.key === 'tvsh' ? 'tatimet' : 'pasqyra'}`} replace />
@@ -202,7 +191,7 @@ export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
   }
 
   const toolbar =
-    [...OFFICE_TAB_KEYS, 'klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi', 'dokumentet', 'automjetet'].includes(tab.key) ? undefined : (
+    ['klienti', 'paneli', 'pagat', 'skanimi', 'zyra', 'arkiva', 'inventari', 'tvsh', 'tatimet', 'borxhet', 'konto', 'asetet', 'mbyllja', 'librat_atk', 'wr', 'punonjesit', 'vijueshmeria', 'pushimet', 'kontrolli', 'faturimi', 'dokumentet', 'automjetet'].includes(tab.key) ? undefined : (
       <>
         <PeriodPicker period={period} onChange={setPeriod} disableNext={isCurrent} />
         <Button variant="secondary" onClick={() => void exportAll()} disabled={!s} loading={exporting}>
@@ -235,7 +224,6 @@ export function ClientPage({ me, officeId }: { me: AccMe; officeId?: string }) {
       ) : (
         <BooksScopeProvider value={scope}>
           <div className="flex flex-col gap-4 md:gap-5">
-            {tab.officeOnly && officeId && <OfficeTab tab={tab.key as OfficeTabKey} me={me} companyId={officeId} />}
             {tab.key === 'paneli' && <DashboardTab client={client} onGo={(t) => go(t)} />}
             {tab.key === 'pasqyra' && <OverviewTab s={s} period={period} />}
             {tab.key === 'banka' && <BankTab client={client} from={range.from} to={range.to} onChanged={refresh} />}

@@ -99,12 +99,14 @@ export async function fetchEmployees(clientId: string, year?: number): Promise<E
   }))
 }
 
-export async function saveEmployee(clientId: string, e: Partial<Employee>): Promise<void> {
+/** Saves an employee (new or existing) and returns its id. */
+export async function saveEmployee(clientId: string, e: Partial<Employee>): Promise<string> {
   const { leave_days: _ld, leaves: _l, ...rest } = e
   void _ld
   void _l
-  const { error } = await supabase.rpc('acc_save_employee', { p: { ...rest, client_id: clientId } })
+  const { data, error } = await supabase.rpc('acc_save_employee', { p: { ...rest, client_id: clientId } })
   if (error) fail(error)
+  return (data as string | null) ?? e.id ?? ''
 }
 
 export async function saveLeave(l: Omit<Leave, 'id'>): Promise<void> {

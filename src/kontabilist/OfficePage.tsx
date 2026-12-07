@@ -608,7 +608,6 @@ function EmailSettingsCard() {
           {toggle('messages', 'Njoftime për mesazhet e reja', 'Klienti merr email kur i shkruan zyra, zyra kur shkruan klienti (më së shumti një në 30 minuta).')}
           {toggle('reports', 'Raporti mujor automatik', 'Më 2 të çdo muaji, raporti i muajit të kaluar te çdo klient me email (kërkon planifikimin në Supabase).')}
           {toggle('requests', 'Kujtesat për dokumente', 'Butoni i email-it te kërkesat i dërgon vetë nga zyra.')}
-          {toggle('invoices', 'Faturat e zyrës', 'Butoni i email-it te faturimi i dërgon faturat te klientët.')}
         </div>
       )}
       <h3 className="mt-6 text-[15px] font-semibold">Të dërguarat e fundit</h3>

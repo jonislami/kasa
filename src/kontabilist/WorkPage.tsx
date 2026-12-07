@@ -42,10 +42,9 @@ import { DEADLINE_LABEL, fetchVehicleAlerts } from './daily'
 
 type Tab = 'detyrat' | 'kerkesat'
 
-/** Puna e zyrës: tasks, document requests, contracts and the office's invoices to its clients. */
+/** Puna e zyrës: tasks, document requests and deadlines. */
 export function WorkPage({ me }: { me: AccMe }) {
   const navigate = useNavigate()
-  const admin = (me.accountant?.role ?? 'admin') === 'admin'
   const [tab, setTab] = useState<Tab>('detyrat')
   const [pw, setPw] = useState(false)
   const summary = useQuery({ queryKey: ['acc-work-summary'], queryFn: fetchWorkSummary })
@@ -108,15 +107,6 @@ export function WorkPage({ me }: { me: AccMe }) {
               })}
             </ul>
           </Card>
-        )}
-        {admin && (
-          <p className="mt-3 text-sm text-muted">
-            Kontratat, punët e kryera, faturimi i klientëve dhe shpenzimet e zyrës janë te{' '}
-            <button type="button" className="font-semibold text-brand-600" onClick={() => navigate('/kontabiliteti')}>
-              Kontabiliteti i zyrës
-            </button>
-            .
-          </p>
         )}
         <div className="mt-5 flex flex-wrap gap-2">
           {tabs.map(([k, l, c]) => (

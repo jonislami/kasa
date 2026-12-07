@@ -1,25 +1,20 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Mail, MessageSquare, Phone, Trash2, UserPlus, Users } from 'lucide-react'
-import { Badge, Button, Card, Dialog, Input, Select } from '@/components/ui'
+import { Button, Card, Dialog, Input, Select } from '@/components/ui'
 import { formatKosovoDateTime } from '@/lib/clock'
-import { formatEUR } from '@/lib/money'
-import { formatDay } from '@/features/accounting/api'
 import type { AccMe, Client } from './api'
-import { ContractDialog } from './ContractsPanel'
 import { RequestsPanel, TasksPanel } from './WorkPage'
-import { CONTRACT_STATUS, deleteNote, fetchClientContract, fetchNotes, NOTE_KINDS, saveNote, type NoteKind } from './work'
+import { deleteNote, fetchNotes, NOTE_KINDS, saveNote, type NoteKind } from './work'
 import { createPortalUser, fetchOfficeMessages, fetchPortalUsers, sendOfficeMessage, setPortalPassword, setPortalUserActive, type PortalUser } from './portal/api'
 import { MessageThread } from './portal/MessageThread'
 import { notifyQuietly, sendNotify } from './notify'
 import { SqDateFormat } from '@/lib/sqDate'
 
-/** Zyra (per client): service contract and what the client owes the office, tasks, document requests, communication. */
+/** Zyra (per client): tasks, document requests, communication. */
 export function ClientOfficeTab({ client, me }: { client: Client; me: AccMe }) {
-  const admin = (me.accountant?.role ?? 'admin') === 'admin'
   return (
     <div className="flex flex-col gap-4 md:gap-5">
-      {admin && !client.is_office && <ContractCard client={client} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <TasksPanel clientId={client.id} />
         <RequestsPanel clientId={client.id} clientEmail={client.email} clientPhone={client.phone} />
@@ -43,58 +38,6 @@ export function ClientOfficeTab({ client, me }: { client: Client; me: AccMe }) {
       <ReportEmailCard client={client} />
       <NotesCard client={client} />
     </div>
-  )
-}
-
-function ContractCard({ client }: { client: Client }) {
-  const data = useQuery({ queryKey: ['acc-client-contract', client.id], queryFn: () => fetchClientContract(client.id) })
-  const [edit, setEdit] = useState(false)
-  const c = data.data?.contract
-  return (
-    <Card className="p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-[16px] font-semibold tracking-[-0.01em]">Kontrata e shërbimit</h2>
-          {data.error ? (
-            <p className="text-sm text-warn-700">{(data.error as Error).message}</p>
-          ) : c ? (
-            <p className="text-sm text-muted">
-              {c.services} · {formatEUR(c.monthly_fee)}/muaj{c.vat_rate ? ` (me TVSH ${c.vat_rate}%)` : ''} · nga {formatDay(c.start_date)}
-              {c.end_date && ` deri ${formatDay(c.end_date)}`} {c.status && c.status !== 'active' && <Badge tone={CONTRACT_STATUS[c.status].tone}>{CONTRACT_STATUS[c.status].label}</Badge>}
-            </p>
-          ) : (
-            <p className="text-sm text-muted">{data.isLoading ? 'Duke ngarkuar…' : 'Pa kontratë – vendos tarifën mujore që zyra ta faturojë vetë.'}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-3">
-          {data.data && data.data.open > 0 && (
-            <div className="text-right">
-              <div className="text-sm text-muted">I detyrohet zyrës</div>
-              <div className="text-[18px] font-semibold tracking-[-0.015em] tabular-nums text-warn-700">{formatEUR(data.data.open)}</div>
-            </div>
-          )}
-          <Button size="sm" variant={c ? 'secondary' : 'primary'} onClick={() => setEdit(true)}>
-            {c ? 'Ndrysho' : 'Shto kontratë'}
-          </Button>
-        </div>
-      </div>
-      {data.data && data.data.invoices.length > 0 && (
-        <ul className="mt-3 divide-y divide-line rounded-card border border-line text-sm">
-          {data.data.invoices.slice(0, 6).map((i) => (
-            <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-              <span className="min-w-0 truncate">
-                {i.inv_no} · {formatDay(i.issue_date)} · {i.description}
-              </span>
-              <span className="flex items-center gap-2">
-                <span className="tabular-nums">{formatEUR(i.total)}</span>
-                <Badge tone={i.status === 'paid' ? 'success' : i.status === 'open' ? 'amber' : 'neutral'}>{i.status === 'paid' ? 'E paguar' : i.status === 'open' ? 'E papaguar' : 'E anuluar'}</Badge>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <ContractDialog value={edit ? { clientId: client.id, name: client.name, contract: c ?? null } : null} onClose={() => setEdit(false)} />
-    </Card>
   )
 }
 
