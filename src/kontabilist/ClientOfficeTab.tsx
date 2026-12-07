@@ -8,7 +8,7 @@ import { formatDay } from '@/features/accounting/api'
 import type { AccMe, Client } from './api'
 import { ContractDialog } from './ContractsPanel'
 import { RequestsPanel, TasksPanel } from './WorkPage'
-import { deleteNote, fetchClientContract, fetchNotes, NOTE_KINDS, saveNote, type NoteKind } from './work'
+import { CONTRACT_STATUS, deleteNote, fetchClientContract, fetchNotes, NOTE_KINDS, saveNote, type NoteKind } from './work'
 import { createPortalUser, fetchOfficeMessages, fetchPortalUsers, sendOfficeMessage, setPortalPassword, setPortalUserActive, type PortalUser } from './portal/api'
 import { MessageThread } from './portal/MessageThread'
 import { notifyQuietly, sendNotify } from './notify'
@@ -19,7 +19,7 @@ export function ClientOfficeTab({ client, me }: { client: Client; me: AccMe }) {
   const admin = (me.accountant?.role ?? 'admin') === 'admin'
   return (
     <div className="flex flex-col gap-4 md:gap-5">
-      {admin && <ContractCard client={client} />}
+      {admin && !client.is_office && <ContractCard client={client} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <TasksPanel clientId={client.id} />
         <RequestsPanel clientId={client.id} clientEmail={client.email} clientPhone={client.phone} />
@@ -60,7 +60,7 @@ function ContractCard({ client }: { client: Client }) {
           ) : c ? (
             <p className="text-sm text-muted">
               {c.services} · {formatEUR(c.monthly_fee)}/muaj{c.vat_rate ? ` (me TVSH ${c.vat_rate}%)` : ''} · nga {formatDay(c.start_date)}
-              {c.end_date && ` deri ${formatDay(c.end_date)}`} {!c.active && <Badge tone="neutral">Joaktive</Badge>}
+              {c.end_date && ` deri ${formatDay(c.end_date)}`} {c.status && c.status !== 'active' && <Badge tone={CONTRACT_STATUS[c.status].tone}>{CONTRACT_STATUS[c.status].label}</Badge>}
             </p>
           ) : (
             <p className="text-sm text-muted">{data.isLoading ? 'Duke ngarkuar…' : 'Pa kontratë – vendos tarifën mujore që zyra ta faturojë vetë.'}</p>

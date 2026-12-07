@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Download, Link2, Pencil, Unlink } from 'lucide-react'
 import { useAuth } from '@/app/AuthProvider'
@@ -217,6 +217,15 @@ export function ClientPage({ me }: { me: AccMe }) {
       ) : (
         <BooksScopeProvider value={scope}>
           <div className="flex flex-col gap-4 md:gap-5">
+            {client.is_office && (
+              <p className="rounded-ctl border border-brand-600/30 bg-brand-100 px-4 py-2.5 text-sm text-ink">
+                <b>Librat e zyrës suaj</b>, jo të një klienti. Faturat e klientëve, kontratat dhe shpenzimet periodike menaxhohen te{' '}
+                <Link to="/kontabiliteti" className="font-semibold text-brand-600 hover:underline">
+                  Kontabiliteti i zyrës
+                </Link>
+                .
+              </p>
+            )}
             {tab.key === 'paneli' && <DashboardTab client={client} onGo={(t) => navigate(`/klient/${id}/${t}`)} />}
             {tab.key === 'pasqyra' && <OverviewTab s={s} period={period} />}
             {tab.key === 'banka' && <BankTab client={client} from={range.from} to={range.to} onChanged={refresh} />}

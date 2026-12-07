@@ -28,6 +28,10 @@ export interface OfficeProfile {
   iban: string | null
   /** 0025: small image (data URL). */
   logo?: string | null
+  /** 0062: invoices issued by themselves on the billing date. */
+  auto_billing?: boolean
+  /** 0062: the office's own company (its books). */
+  company_id?: string | null
 }
 export const fetchOfficeProfile = () => rpc<OfficeProfile>('acc_office_profile')
 export const saveOfficeProfile = (p: Partial<OfficeProfile>) => rpc<void>('acc_office_profile_save', { p })
@@ -35,6 +39,22 @@ export const saveOfficeProfile = (p: Partial<OfficeProfile>) => rpc<void>('acc_o
 // ---------------------------------------------------------------------------
 // Contracts and billing
 // ---------------------------------------------------------------------------
+export type ContractStatus = 'active' | 'suspended' | 'ended'
+export const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: 'success' | 'amber' | 'neutral' }> = {
+  active: { label: 'Aktive', tone: 'success' },
+  suspended: { label: 'E pezulluar', tone: 'amber' },
+  ended: { label: 'E përfunduar', tone: 'neutral' },
+}
+
+/** A service of the contract: in the monthly fee, or billed apart at its price (with VAT). */
+export interface ContractItem {
+  id?: string
+  name: string
+  included: boolean
+  price: number
+  vat_rate: number
+}
+
 export interface Contract {
   id: string
   client_id: string
@@ -47,6 +67,10 @@ export interface Contract {
   payment_days: number
   active: boolean
   note: string | null
+  /** 0062 */
+  status?: ContractStatus
+  status_date?: string | null
+  items?: ContractItem[]
 }
 
 export interface ContractRow {
@@ -58,16 +82,36 @@ export interface ContractRow {
   open: number
   overdue: number
   last_invoice: string | null
+  last_period?: string | null
+  pending_work?: number
 }
 
 const toContract = (c: Record<string, unknown> | null): Contract | null =>
-  c ? { ...(c as unknown as Contract), monthly_fee: n(c.monthly_fee), vat_rate: n(c.vat_rate), billing_day: n(c.billing_day), payment_days: n(c.payment_days) } : null
+  c
+    ? {
+        ...(c as unknown as Contract),
+        monthly_fee: n(c.monthly_fee),
+        vat_rate: n(c.vat_rate),
+        billing_day: n(c.billing_day),
+        payment_days: n(c.payment_days),
+        status: (c.status as ContractStatus | undefined) ?? (c.active ? 'active' : 'suspended'),
+        items: ((c.items as Record<string, unknown>[] | undefined) ?? []).map((i) => ({ ...(i as unknown as ContractItem), price: n(i.price), vat_rate: n(i.vat_rate) })),
+      }
+    : null
 
 export async function fetchContracts(): Promise<ContractRow[]> {
   const rows = await rpc<Record<string, unknown>[]>('acc_contracts_list')
-  return (rows ?? []).map((r) => ({ ...(r as unknown as ContractRow), contract: toContract(r.contract as Record<string, unknown> | null), open: n(r.open), overdue: n(r.overdue) }))
+  return (rows ?? []).map((r) => ({
+    ...(r as unknown as ContractRow),
+    contract: toContract(r.contract as Record<string, unknown> | null),
+    open: n(r.open),
+    overdue: n(r.overdue),
+    pending_work: n(r.pending_work),
+  }))
 }
 export const saveContract = (p: Partial<Contract> & { client_id: string }) => rpc<string>('acc_contract_save', { p })
+/** 0062: suspend / end / restart – billing follows. */
+export const setContractStatus = (clientId: string, status: ContractStatus) => rpc<void>('acc_contract_status', { p_client: clientId, p_status: status })
 export const deleteContract = (clientId: string) => rpc<void>('acc_contract_delete', { p_client: clientId })
 
 export interface OfficePayment {
@@ -76,6 +120,18 @@ export interface OfficePayment {
   amount: number
   method: 'cash' | 'bank'
   note: string | null
+  /** 0062: matched from the bank statement */
+  bank?: boolean
+}
+
+export interface OfficeInvoiceLine {
+  kind: 'fee' | 'work' | 'other'
+  description: string
+  quantity: number
+  unit_price: number
+  vat_rate: number
+  total: number
+  period: string | null
 }
 
 export interface OfficeInvoice {
@@ -96,6 +152,12 @@ export interface OfficeInvoice {
   status: 'open' | 'paid' | 'cancelled'
   note: string | null
   payments: OfficePayment[]
+  /** 0062: the sales document in the office's books, the credit note of a cancelled invoice. */
+  doc_id?: string | null
+  doc_no?: string | null
+  credit_no?: string | null
+  source?: 'contract' | 'work' | 'manual'
+  lines?: OfficeInvoiceLine[]
 }
 
 export async function fetchOfficeInvoices(from: string, to: string): Promise<OfficeInvoice[]> {
@@ -108,10 +170,21 @@ export async function fetchOfficeInvoices(from: string, to: string): Promise<Off
     total: n(i.total),
     paid: n(i.paid),
     payments: ((i.payments as Record<string, unknown>[]) ?? []).map((x) => ({ ...(x as unknown as OfficePayment), amount: n(x.amount) })),
+    lines: ((i.lines as Record<string, unknown>[] | undefined) ?? []).map((l) => ({ ...(l as unknown as OfficeInvoiceLine), quantity: n(l.quantity), unit_price: n(l.unit_price), vat_rate: n(l.vat_rate), total: n(l.total) })),
   }))
 }
 export const billMonth = (month: string) => rpc<number>('acc_office_bill_month', { p_month: month })
-export const saveOfficeInvoice = (p: { client_id: string; issue_date?: string; due_date?: string | null; description: string; total: number; vat_rate: number; note?: string }) =>
+export const saveOfficeInvoice = (p: {
+  client_id: string
+  issue_date?: string
+  due_date?: string | null
+  description?: string
+  total?: number
+  vat_rate?: number
+  note?: string
+  /** 0062: several lines (price with VAT) */
+  lines?: { kind?: 'other'; description: string; quantity: number; unit_price: number; vat_rate: number }[]
+}) =>
   rpc<{ id: string; inv_no: string }>('acc_office_invoice_save', { p })
 export const cancelOfficeInvoice = (id: string) => rpc<void>('acc_office_invoice_cancel', { p_id: id })
 export const addOfficePayment = (p: { invoice_id: string; pay_date?: string; amount?: number; method?: 'cash' | 'bank'; note?: string }) => rpc<void>('acc_office_payment_add', { p })
@@ -244,4 +317,175 @@ export function whatsappLink(phone: string, text: string): string | null {
   else if (d.startsWith('0')) d = '383' + d.slice(1)
   if (d.length < 8) return null
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`
+}
+
+// ---------------------------------------------------------------------------
+// Kontabiliteti i zyrës (0062): work done, billing from the contracts, periodic expenses, the month at a glance
+// ---------------------------------------------------------------------------
+export type WorkBilling = 'included' | 'next' | 'separate'
+export type WorkStatus = 'done' | 'pending' | 'approved' | 'billed'
+export const WORK_BILLING: Record<WorkBilling, string> = {
+  included: 'Përfshihet në kontratë',
+  next: 'Në faturën e radhës',
+  separate: 'Faturë e veçantë',
+}
+export const WORK_STATUS: Record<WorkStatus, { label: string; tone: 'success' | 'amber' | 'neutral' | 'info' }> = {
+  done: { label: 'E kryer', tone: 'success' },
+  pending: { label: 'Pret miratimin', tone: 'amber' },
+  approved: { label: 'E miratuar', tone: 'info' },
+  billed: { label: 'E faturuar', tone: 'neutral' },
+}
+
+export interface OfficeWork {
+  id: string
+  client_id: string
+  client_name: string
+  work_date: string
+  service: string
+  description: string | null
+  quantity: number
+  unit_price: number
+  vat_rate: number
+  total: number
+  billing: WorkBilling
+  status: WorkStatus
+  invoice_id: string | null
+  inv_no: string | null
+  created_name: string | null
+}
+export async function fetchOfficeWork(from: string, to: string, clientId: string | null, status: 'all' | 'open' | WorkStatus): Promise<OfficeWork[]> {
+  const rows = await rpc<Record<string, unknown>[]>('acc_office_work_list', { p_from: from, p_to: to, p_client: clientId, p_status: status })
+  return (rows ?? []).map((w) => ({ ...(w as unknown as OfficeWork), quantity: n(w.quantity), unit_price: n(w.unit_price), vat_rate: n(w.vat_rate), total: n(w.total) }))
+}
+export const saveOfficeWork = (p: {
+  id?: string
+  client_id: string
+  work_date: string
+  service: string
+  description?: string | null
+  quantity: number
+  unit_price: number
+  vat_rate: number
+  billing: WorkBilling
+  approve?: boolean
+}) => rpc<string>('acc_office_work_save', { p })
+export const approveOfficeWork = (ids: string[], approve = true) => rpc<number>('acc_office_work_approve', { p_ids: ids, p_approve: approve })
+export const deleteOfficeWork = (id: string) => rpc<void>('acc_office_work_delete', { p_id: id })
+/** Approved work of one client on an invoice of its own. */
+export const invoiceOfficeWork = (ids: string[], date?: string) => rpc<{ id: string; inv_no: string }>('acc_office_work_invoice', { p_ids: ids, p_date: date ?? null })
+
+export interface BillingWork {
+  id: string
+  work_date: string
+  service: string
+  description: string | null
+  quantity: number
+  unit_price: number
+  vat_rate: number
+  total: number
+}
+export interface BillingRow {
+  client_id: string
+  client_name: string
+  bill_date: string
+  /** the billing date has come */
+  due: boolean
+  payment_days: number
+  fee: number
+  vat_rate: number
+  services: string | null
+  /** the invoice of this month's fee, when it is already issued */
+  billed_inv: string | null
+  contract_status: ContractStatus | null
+  works: BillingWork[]
+  total: number
+}
+export async function fetchBillingPreview(month: string): Promise<BillingRow[]> {
+  const rows = await rpc<Record<string, unknown>[]>('acc_office_billing_preview', { p_month: month })
+  return (rows ?? []).map((r) => ({
+    ...(r as unknown as BillingRow),
+    fee: n(r.fee),
+    vat_rate: n(r.vat_rate),
+    total: n(r.total),
+    payment_days: n(r.payment_days),
+    works: ((r.works as Record<string, unknown>[]) ?? []).map((w) => ({ ...(w as unknown as BillingWork), quantity: n(w.quantity), unit_price: n(w.unit_price), vat_rate: n(w.vat_rate), total: n(w.total) })),
+  }))
+}
+export interface BillingResult {
+  issued: number
+  invoices: { id: string; inv_no: string; client_name: string }[]
+  skipped: { client_name: string; reason: string }[]
+}
+export const issueBilling = (month: string, clientIds: string[] | null) => rpc<BillingResult>('acc_office_billing_issue', { p_month: month, p_clients: clientIds })
+
+export interface OfficeExpense {
+  id: string
+  supplier: string
+  supplier_nui: string | null
+  description: string
+  category: string
+  amount: number
+  vat_rate: number
+  day: number
+  start_date: string
+  end_date: string | null
+  active: boolean
+  last_doc: string | null
+}
+export async function fetchOfficeExpenses(): Promise<OfficeExpense[]> {
+  const rows = await rpc<Record<string, unknown>[]>('acc_office_expenses_list')
+  return (rows ?? []).map((e) => ({ ...(e as unknown as OfficeExpense), amount: n(e.amount), vat_rate: n(e.vat_rate), day: n(e.day) }))
+}
+export const saveOfficeExpense = (p: Partial<OfficeExpense>) => rpc<string>('acc_office_expense_save', { p })
+export const deleteOfficeExpense = (id: string) => rpc<void>('acc_office_expense_delete', { p_id: id })
+export const postOfficeExpenses = (month: string) => rpc<number>('acc_office_expenses_post', { p_month: month })
+
+export interface OfficeSync {
+  company_id: string
+  posted: number
+  billed: number
+  skipped: { client_name: string; reason: string }[]
+  expenses: number
+  matched: number
+  review: number
+}
+/** Opening the module: the office's books exist, old invoices are posted, automatic billing and expenses when due, clear bank matches. */
+export const officeSync = () => rpc<OfficeSync>('acc_office_sync')
+export const officeBankMatch = () => rpc<{ matched: number; review: number }>('acc_office_bank_match')
+export const saveOfficeSettings = (p: { auto_billing: boolean }) => rpc<void>('acc_office_settings_save', { p })
+
+export interface OfficeOverview {
+  company_id: string | null
+  billed: number
+  invoices: number
+  collected: number
+  to_collect: number
+  overdue: number
+  expenses: number
+  expenses_open: number
+  auto_billing: boolean
+  to_bill: { client_id: string; client_name: string; fee: number; total: number; bill_date: string; works: number }[]
+  work_waiting: { id: string; client_id: string; client_name: string; work_date: string; service: string; status: WorkStatus; billing: WorkBilling; total: number }[]
+  debtors: { partner_id: string | null; name: string; open: number; overdue: number | null }[]
+  bank_review: number
+  not_posted: number
+}
+export async function fetchOfficeOverview(month: string): Promise<OfficeOverview> {
+  const r = await rpc<Record<string, unknown>>('acc_office_overview', { p_month: month })
+  const num = (k: string) => n(r[k])
+  return {
+    ...(r as unknown as OfficeOverview),
+    billed: num('billed'),
+    invoices: num('invoices'),
+    collected: num('collected'),
+    to_collect: num('to_collect'),
+    overdue: num('overdue'),
+    expenses: num('expenses'),
+    expenses_open: num('expenses_open'),
+    bank_review: num('bank_review'),
+    not_posted: num('not_posted'),
+    to_bill: ((r.to_bill as Record<string, unknown>[]) ?? []).map((x) => ({ ...(x as unknown as OfficeOverview['to_bill'][number]), fee: n(x.fee), total: n(x.total), works: n(x.works) })),
+    work_waiting: ((r.work_waiting as Record<string, unknown>[]) ?? []).map((x) => ({ ...(x as unknown as OfficeOverview['work_waiting'][number]), total: n(x.total) })),
+    debtors: ((r.debtors as Record<string, unknown>[]) ?? []).map((x) => ({ ...(x as unknown as OfficeOverview['debtors'][number]), open: n(x.open), overdue: x.overdue == null ? null : n(x.overdue) })),
+  }
 }

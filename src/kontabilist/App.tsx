@@ -20,6 +20,7 @@ const PasswordPage = lazy(() => import('./PasswordPage').then((m) => ({ default:
 const ArchivePage = lazy(() => import('./ArchivePanel').then((m) => ({ default: m.ArchivePage })))
 const WorkPage = lazy(() => import('./WorkPage').then((m) => ({ default: m.WorkPage })))
 const PortalPage = lazy(() => import('./portal/PortalPage').then((m) => ({ default: m.PortalPage })))
+const OfficeAccountingPage = lazy(() => import('./OfficeAccountingPage').then((m) => ({ default: m.OfficeAccountingPage })))
 const OfficePage = lazy(() => import('./OfficePage').then((m) => ({ default: m.OfficePage })))
 
 /** Signed-in, active accountant account; anything else gets a clear message. */
@@ -160,6 +161,18 @@ export function App() {
             {(me) => (
               <Lazy>
                 <WorkPage me={me} />
+              </Lazy>
+            )}
+          </RequireAccountant>
+        }
+      />
+      <Route
+        path="/kontabiliteti/:tab?"
+        element={
+          <RequireAccountant>
+            {(me) => (
+              <Lazy>
+                <OfficeAccountingPage me={me} />
               </Lazy>
             )}
           </RequireAccountant>

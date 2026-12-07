@@ -108,6 +108,8 @@ export interface Client {
   link_status: LinkStatus
   link_requested_at: string | null
   link_responded_at: string | null
+  /** 0062: the office's own company (Kontabiliteti i zyrës), not a client */
+  is_office?: boolean
 }
 
 export type ClientInput = Pick<

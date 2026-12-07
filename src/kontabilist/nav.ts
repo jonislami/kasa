@@ -136,6 +136,7 @@ export const MENU: MenuGroup[] = [
 export const OFFICE_NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
   { to: '/', label: 'Kompanitë', icon: Building2, end: true },
   { to: '/puna', label: 'Puna dhe afatet', icon: Briefcase },
+  { to: '/kontabiliteti', label: 'Kontabiliteti i zyrës', icon: HandCoins },
   { to: '/arkiva', label: 'Arkiva', icon: Archive },
   { to: '/zyra', label: 'Zyra dhe ekipi', icon: Users },
 ]

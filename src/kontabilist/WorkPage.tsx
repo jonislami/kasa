@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, CheckCircle2, ChevronLeft, ChevronRight, Circle, CircleDot, FileSpreadsheet, FileText, Mail, MessageCircle, Plus, Printer, Receipt, Repeat, Trash2 } from 'lucide-react'
+import { Bell, CheckCircle2, Circle, CircleDot, FileText, Mail, MessageCircle, Plus, Repeat, Trash2 } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select } from '@/components/ui'
-import { parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
@@ -14,14 +12,9 @@ import { fetchClients, type AccMe } from './api'
 import { PasswordDialog, TopShell } from './ClientsPage'
 import { fetchOffice } from './office'
 import {
-  addOfficePayment,
-  billMonth,
   bulkRequests,
-  cancelOfficeInvoice,
-  deleteOfficePayment,
   deleteRequest,
   deleteTask,
-  fetchOfficeInvoices,
   fetchOfficeProfile,
   fetchRequests,
   fetchTasks,
@@ -31,7 +24,6 @@ import {
   reminderText,
   REQUEST_STATUS,
   REQUEST_TEMPLATES,
-  saveOfficeInvoice,
   saveRequest,
   saveTask,
   setRequestStatus,
@@ -39,19 +31,15 @@ import {
   TASK_STATUS,
   whatsappLink,
   type DocRequest,
-  type OfficeInvoice,
-  type OfficeProfile,
   type Priority,
   type RequestStatus,
   type Task,
   type TaskStatus,
 } from './work'
-import { ContractsPanel } from './ContractsPanel'
-import { downloadSheets } from './xls'
 import { fetchInbox } from './portal/api'
 import { EmailNotConfigured, sendNotify } from './notify'
 
-type Tab = 'detyrat' | 'kerkesat' | 'faturimi' | 'kontratat'
+type Tab = 'detyrat' | 'kerkesat'
 
 /** Puna e zyrës: tasks, document requests, contracts and the office's invoices to its clients. */
 export function WorkPage({ me }: { me: AccMe }) {
@@ -65,7 +53,6 @@ export function WorkPage({ me }: { me: AccMe }) {
   const tabs: [Tab, string, number | null][] = [
     ['detyrat', 'Detyrat', s?.my_tasks ?? null],
     ['kerkesat', 'Kërkesat për dokumente', s?.open_requests ?? null],
-    ...(admin ? ([['kontratat', 'Kontratat dhe tarifat', null], ['faturimi', 'Faturimi i klientëve', null]] as [Tab, string, null][]) : []),
   ]
   return (
     <TopShell me={me} onPassword={() => setPw(true)} title="Puna e zyrës">
@@ -98,6 +85,15 @@ export function WorkPage({ me }: { me: AccMe }) {
             </ul>
           </Card>
         )}
+        {admin && (
+          <p className="mt-3 text-sm text-muted">
+            Kontratat, punët e kryera, faturimi i klientëve dhe shpenzimet e zyrës janë te{' '}
+            <button type="button" className="font-semibold text-brand-600" onClick={() => navigate('/kontabiliteti')}>
+              Kontabiliteti i zyrës
+            </button>
+            .
+          </p>
+        )}
         <div className="mt-5 flex flex-wrap gap-2">
           {tabs.map(([k, l, c]) => (
             <button key={k} type="button" onClick={() => setTab(k)} className={cn('flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold', tab === k ? 'border-brand-600 bg-brand-100 text-brand-600' : 'border-line bg-white text-muted')}>
@@ -109,8 +105,6 @@ export function WorkPage({ me }: { me: AccMe }) {
         <div className="mt-5">
           {tab === 'detyrat' && <TasksPanel />}
           {tab === 'kerkesat' && <RequestsPanel />}
-          {tab === 'kontratat' && admin && <ContractsPanel />}
-          {tab === 'faturimi' && admin && <BillingPanel />}
         </div>
       </div>
       <PasswordDialog open={pw} onClose={() => setPw(false)} />
@@ -492,349 +486,5 @@ function RequestDialog({ open, clientId, onClose, onSaved }: { open: boolean; cl
       )}
       {save.error && <p className="mt-3 text-sm text-warn-700">{(save.error as Error).message}</p>}
     </Dialog>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Billing of the office's clients
-// ---------------------------------------------------------------------------
-const INV_STATUS: Record<OfficeInvoice['status'], { label: string; tone: 'amber' | 'success' | 'neutral' }> = {
-  open: { label: 'E papaguar', tone: 'amber' },
-  paid: { label: 'E paguar', tone: 'success' },
-  cancelled: { label: 'E anuluar', tone: 'neutral' },
-}
-
-function BillingPanel() {
-  const qc = useQueryClient()
-  const [month, setMonth] = useState(() => monthStart())
-  const from = month
-  const to = addDays(addMonths(month, 1), -1)
-  const invs = useQuery({ queryKey: ['acc-office-invoices', month], queryFn: () => fetchOfficeInvoices(from, to) })
-  const profile = useQuery({ queryKey: ['acc-office-profile'], queryFn: fetchOfficeProfile, staleTime: 5 * 60_000 })
-  const [newInv, setNewInv] = useState(false)
-  const [pay, setPay] = useState<OfficeInvoice | null>(null)
-  const [printing, setPrinting] = useState<OfficeInvoice[] | null>(null)
-  const [msg, setMsg] = useState<string | null>(null)
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['acc-office-invoices'] })
-    void qc.invalidateQueries({ queryKey: ['acc-contracts'] })
-    void qc.invalidateQueries({ queryKey: ['acc-work-summary'] })
-  }
-  const bill = useMutation({ mutationFn: () => billMonth(month), onSuccess: (n) => (setMsg(n ? `U krijuan ${n} fatura nga kontratat.` : 'Të gjitha kontratat aktive janë faturuar për këtë muaj.'), refresh()) })
-  const cancel = useMutation({ mutationFn: cancelOfficeInvoice, onSuccess: refresh, onError: (e) => setMsg((e as Error).message) })
-  useEffect(() => {
-    if (!printing) return
-    const t = setTimeout(() => {
-      window.print()
-      setPrinting(null)
-    }, 80)
-    return () => clearTimeout(t)
-  }, [printing])
-
-  const list = invs.data ?? []
-  const live = list.filter((i) => i.status !== 'cancelled')
-  const t = live.reduce((a, i) => ({ total: a.total + i.total, paid: a.paid + i.paid }), { total: 0, paid: 0 })
-
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center overflow-hidden rounded-ctl border border-line bg-white">
-          <button type="button" aria-label="Muaji i kaluar" className="flex h-10 w-10 items-center justify-center hover:bg-bg" onClick={() => setMonth(addMonths(month, -1))}>
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="min-w-[140px] px-2 text-center font-semibold">{monthName(month)}</span>
-          <button type="button" aria-label="Muaji tjetër" className="flex h-10 w-10 items-center justify-center hover:bg-bg" onClick={() => setMonth(addMonths(month, 1))}>
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setNewInv(true)}>
-            <Plus className="h-4 w-4" /> Faturë tjetër
-          </Button>
-          <Button variant="secondary" disabled={!live.length} onClick={() => setPrinting(live)}>
-            <Printer className="h-4 w-4" /> Printo të gjitha
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={!list.length}
-            onClick={() =>
-              void downloadSheets(`faturat-e-zyres-${month.slice(0, 7)}.xlsx`, [
-                {
-                  name: 'Faturat',
-                  columns: ['Nr.', 'Data', 'Klienti', 'NUI', 'Përshkrimi', 'Pa TVSH', 'TVSH', 'Totali', 'Paguar', 'Statusi'],
-                  rows: list.map((i) => [i.inv_no, i.issue_date, i.client_name, i.client_nui ?? '', i.description, i.net, i.vat, i.total, i.paid, INV_STATUS[i.status].label]),
-                },
-              ])
-            }
-          >
-            <FileSpreadsheet className="h-4 w-4" /> Excel
-          </Button>
-          <Button loading={bill.isPending} onClick={() => bill.mutate()}>
-            <Receipt className="h-4 w-4" /> Fatura mujore nga kontratat
-          </Button>
-        </div>
-      </div>
-      {msg && <p className="rounded-ctl bg-brand-100 px-4 py-3 text-sm text-brand-600">{msg}</p>}
-      {!profile.data?.nui && profile.data && (
-        <p className="rounded-ctl bg-amber-100 px-4 py-3 text-sm text-amber-700">Plotëso NUI-në, adresën dhe IBAN-in e zyrës te Zyra → Siguria dhe zyra, që të dalin në fatura.</p>
-      )}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          ['Faturuar', t.total],
-          ['Paguar', t.paid],
-          ['Pa paguar', t.total - t.paid],
-        ].map(([l, v]) => (
-          <Card key={l as string} className="p-4">
-            <div className="text-sm text-muted">{l}</div>
-            <div className="mt-1 text-[20px] font-semibold tracking-[-0.015em] tabular-nums">{formatEUR(v as number)}</div>
-          </Card>
-        ))}
-      </div>
-      <Card className="overflow-hidden">
-        {invs.isLoading ? (
-          <p className="py-8 text-center text-muted">Duke ngarkuar…</p>
-        ) : invs.error ? (
-          <p className="p-5 text-sm text-warn-700">{(invs.error as Error).message}</p>
-        ) : list.length === 0 ? (
-          <EmptyState icon={<Receipt className="h-6 w-6" />} title="Asnjë faturë këtë muaj" text="Vendos tarifat te Kontratat, pastaj kliko “Fatura mujore nga kontratat”." />
-        ) : (
-          <ul className="divide-y divide-line">
-            {list.map((i) => (
-              <li key={i.id} className={cn('flex flex-wrap items-center gap-3 px-5 py-3', i.status === 'cancelled' && 'opacity-50')}>
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold">
-                    {i.client_name} <span className="font-normal text-muted">· {i.inv_no}</span>
-                  </div>
-                  <div className="truncate text-xs text-muted">
-                    {formatDay(i.issue_date)} · {i.description}
-                    {i.due_date && ` · afati ${formatDay(i.due_date)}`}
-                    {i.payments.length > 0 && ` · paguar ${i.payments.map((p) => `${formatEUR(p.amount)} më ${formatDay(p.pay_date)}`).join(', ')}`}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="font-semibold tabular-nums">{formatEUR(i.total)}</div>
-                  {i.status === 'open' && i.paid > 0 && <div className="text-xs text-muted">mbetet {formatEUR(i.total - i.paid)}</div>}
-                </div>
-                <Badge tone={INV_STATUS[i.status].tone}>{INV_STATUS[i.status].label}</Badge>
-                <div className="flex gap-1">
-                  {i.status === 'open' && (
-                    <Button size="sm" onClick={() => setPay(i)}>
-                      Pagesë
-                    </Button>
-                  )}
-                  {i.status === 'open' && i.client_id && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      aria-label="Dërgo me email"
-                      title="Dërgo faturën me email te klienti"
-                      onClick={() =>
-                        void sendNotify('invoice', i.id).then(
-                          (r) => setMsg(r.skipped ?? `Fatura ${i.inv_no} u dërgua te ${r.to?.join(', ')}.`),
-                          (e: Error) => setMsg(e.message),
-                        )
-                      }
-                    >
-                      <Mail className="h-4 w-4" />
-                    </Button>
-                  )}
-                  {i.status !== 'cancelled' && (
-                    <Button size="sm" variant="secondary" aria-label="Printo" onClick={() => setPrinting([i])}>
-                      <Printer className="h-4 w-4" />
-                    </Button>
-                  )}
-                  {i.status === 'open' && i.paid === 0 && (
-                    <button type="button" aria-label="Anulo" title="Anulo faturën" onClick={() => confirm(`Ta anuloj faturën ${i.inv_no}?`) && cancel.mutate(i.id)} className="flex h-9 w-9 items-center justify-center rounded-ctl text-muted hover:bg-warn-100 hover:text-warn-700">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-      <NewInvoiceDialog open={newInv} onClose={() => setNewInv(false)} onSaved={refresh} />
-      <PaymentDialog inv={pay} onClose={() => setPay(null)} onSaved={refresh} />
-      {printing && profile.data && createPortal(<OfficeInvoicePrint invoices={printing} office={profile.data} />, document.body)}
-    </div>
-  )
-}
-
-function NewInvoiceDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ client_id: '', issue_date: kosovoDateISO(), due_date: addDays(kosovoDateISO(), 15), description: '', total: '', vat_rate: 0 })
-  const clients = useClientOptions(open)
-  useEffect(() => {
-    if (open) setF({ client_id: '', issue_date: kosovoDateISO(), due_date: addDays(kosovoDateISO(), 15), description: '', total: '', vat_rate: 0 })
-  }, [open])
-  const save = useMutation({
-    mutationFn: () => saveOfficeInvoice({ client_id: f.client_id, issue_date: f.issue_date, due_date: f.due_date || null, description: f.description, total: parseDecimal(f.total) || 0, vat_rate: f.vat_rate }),
-    onSuccess: () => {
-      onSaved()
-      onClose()
-    },
-  })
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Faturë për klientin"
-      subtitle="p.sh. deklarata vjetore, regjistrimi i biznesit, shërbim i veçantë"
-      width="md:max-w-[560px]"
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            Anulo
-          </Button>
-          <Button loading={save.isPending} disabled={!f.client_id} onClick={() => save.mutate()}>
-            Krijo faturën
-          </Button>
-        </div>
-      }
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="sm:col-span-2">
-          <Select label="Klienti" value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value })} options={[{ value: '', label: 'Zgjidh klientin' }, ...(clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
-        </div>
-        <div className="sm:col-span-2">
-          <Input label="Përshkrimi" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
-        </div>
-        <Input label="Shuma me TVSH (€)" inputMode="decimal" value={f.total} onChange={(e) => setF({ ...f, total: e.target.value })} />
-        <Select label="TVSH" value={String(f.vat_rate)} onChange={(e) => setF({ ...f, vat_rate: Number(e.target.value) })} options={[{ value: '0', label: 'Pa TVSH (0%)' }, { value: '18', label: '18%' }, { value: '8', label: '8%' }]} />
-        <Input label="Data" type="date" value={f.issue_date} onChange={(e) => setF({ ...f, issue_date: e.target.value })} />
-        <Input label="Afati i pagesës" type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} />
-      </div>
-      {save.error && <p className="mt-3 text-sm text-warn-700">{(save.error as Error).message}</p>}
-    </Dialog>
-  )
-}
-
-function PaymentDialog({ inv, onClose, onSaved }: { inv: OfficeInvoice | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ amount: '', pay_date: kosovoDateISO(), method: 'bank' as 'cash' | 'bank' })
-  useEffect(() => {
-    if (inv) setF({ amount: String(Math.round((inv.total - inv.paid) * 100) / 100), pay_date: kosovoDateISO(), method: 'bank' })
-  }, [inv])
-  const save = useMutation({
-    mutationFn: () => addOfficePayment({ invoice_id: inv!.id, amount: parseDecimal(f.amount) || undefined, pay_date: f.pay_date, method: f.method }),
-    onSuccess: () => {
-      onSaved()
-      onClose()
-    },
-  })
-  const delPay = useMutation({ mutationFn: deleteOfficePayment, onSuccess: () => (onSaved(), onClose()) })
-  return (
-    <Dialog
-      open={Boolean(inv)}
-      onClose={onClose}
-      title={`Pagesë – ${inv?.inv_no ?? ''}`}
-      subtitle={inv ? `${inv.client_name} · ${formatEUR(inv.total)}` : undefined}
-      width="md:max-w-[440px]"
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            Anulo
-          </Button>
-          <Button loading={save.isPending} onClick={() => save.mutate()}>
-            Ruaj pagesën
-          </Button>
-        </div>
-      }
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Input label="Shuma (€)" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
-        <Input label="Data" type="date" value={f.pay_date} onChange={(e) => setF({ ...f, pay_date: e.target.value })} />
-        <div className="sm:col-span-2">
-          <Select label="Mënyra" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value as 'cash' | 'bank' })} options={[{ value: 'bank', label: 'Bankë' }, { value: 'cash', label: 'Para në dorë' }]} />
-        </div>
-      </div>
-      {inv && inv.payments.length > 0 && (
-        <ul className="mt-4 divide-y divide-line rounded-card border border-line text-sm">
-          {inv.payments.map((p) => (
-            <li key={p.id} className="flex items-center justify-between px-3 py-2">
-              <span>
-                {formatDay(p.pay_date)} · {p.method === 'cash' ? 'para në dorë' : 'bankë'}
-              </span>
-              <span className="flex items-center gap-2 tabular-nums">
-                {formatEUR(p.amount)}
-                <button type="button" aria-label="Fshi pagesën" onClick={() => delPay.mutate(p.id)} className="text-muted hover:text-warn-700">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {save.error && <p className="mt-3 text-sm text-warn-700">{(save.error as Error).message}</p>}
-    </Dialog>
-  )
-}
-
-/** A4 invoice of the office to its client, one per page. */
-function OfficeInvoicePrint({ invoices, office }: { invoices: OfficeInvoice[]; office: OfficeProfile }) {
-  const n2 = useMemo(() => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), [])
-  return (
-    <div className="print-root print-a4 hidden bg-white text-[12px] text-black">
-      {invoices.map((i, k) => (
-        <div key={i.id} style={{ breakAfter: k < invoices.length - 1 ? 'page' : 'auto' }}>
-          <div className="flex justify-between border-b-2 border-black pb-3">
-            <div>
-              {office.logo && <img src={office.logo} alt="" className="mb-2 max-h-14 max-w-[160px] object-contain" />}
-              <div className="text-[16px] font-semibold tracking-[-0.015em]">{office.office_name ?? 'Zyra e kontabilitetit'}</div>
-              <div>{[office.address, office.city].filter(Boolean).join(', ')}</div>
-              {office.nui && <div>NUI {office.nui}{office.vat_no ? ` · TVSH ${office.vat_no}` : ''}</div>}
-              <div>{[office.phone, office.email].filter(Boolean).join(' · ')}</div>
-            </div>
-            <div className="text-right">
-              <div className="text-[20px] font-semibold tracking-[-0.015em]">FATURË</div>
-              <div>Nr. {i.inv_no}</div>
-              <div>Data {formatDay(i.issue_date)}</div>
-              {i.due_date && <div>Afati {formatDay(i.due_date)}</div>}
-            </div>
-          </div>
-          <div className="mt-4">
-            <div className="text-black/60">Klienti</div>
-            <div className="font-semibold">{i.client_name}</div>
-            {i.client_nui && <div>NUI {i.client_nui}</div>}
-          </div>
-          <table className="mt-6 w-full border-collapse">
-            <thead>
-              <tr className="border-b border-black text-left">
-                <th className="py-1.5">Përshkrimi</th>
-                <th className="py-1.5 text-right">Pa TVSH</th>
-                <th className="py-1.5 text-right">TVSH {i.vat_rate}%</th>
-                <th className="py-1.5 text-right">Totali</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-b border-black/20">
-                <td className="py-2">{i.description}</td>
-                <td className="py-2 text-right">{n2.format(i.net)}</td>
-                <td className="py-2 text-right">{n2.format(i.vat)}</td>
-                <td className="py-2 text-right">{n2.format(i.total)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div className="mt-4 flex justify-end">
-            <div className="w-[260px]">
-              <div className="flex justify-between border-t-2 border-black pt-2 text-[15px] font-bold">
-                <span>PËR PAGESË</span>
-                <span>{n2.format(i.total - i.paid)} €</span>
-              </div>
-              {i.paid > 0 && <div className="flex justify-between text-black/60"><span>Paguar më parë</span><span>{n2.format(i.paid)} €</span></div>}
-            </div>
-          </div>
-          {office.iban && (
-            <p className="mt-8">
-              Pagesa në llogarinë {office.bank ? `${office.bank} ` : ''}IBAN <b>{office.iban}</b>, me përshkrim “Fatura {i.inv_no}”.
-            </p>
-          )}
-          {i.vat_rate === 0 && <p className="mt-2 text-black/60">Shërbimi nuk përfshin TVSH.</p>}
-          <div className="mt-16 grid grid-cols-2 gap-16 text-center">
-            <div className="border-t border-black pt-1">Lëshoi</div>
-            <div className="border-t border-black pt-1">Pranoi</div>
-          </div>
-        </div>
-      ))}
-    </div>
   )
 }
