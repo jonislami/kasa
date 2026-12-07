@@ -12,8 +12,8 @@ import { useMediaQuery } from '@/lib/useMediaQuery'
 import { fetchCategories } from '@/features/products/api'
 import { hasVat, saleVatCode } from '@/lib/vat'
 import { createSale, fetchPosProducts, fetchRegisters, NetworkError, type CreateSaleInput, type PaymentKind, type PaymentMethod, type Sale, type SplitKind } from './api'
-import { addToCart, computeTotals, emptyCart, setLineDiscount, setLineStaff, setQuantity, type Cart, type CartLine, type PosProduct } from './cart'
-import { fetchAppointment, fetchStaff, initials, staffColor, type Appointment } from '@/features/salon/api'
+import { addToCart, computeTotals, emptyCart, setLineDiscount, setQuantity, type Cart, type CartLine, type PosProduct } from './cart'
+import { fetchAppointment, initials, type Appointment } from '@/features/salon/api'
 import { CameraScanner, CashDialog, DiscountDialog, LineDialog } from './dialogs'
 import { enqueueSale, loadCatalog, loadHeld, nextOfflineNo, saveCatalog, saveHeld, useOfflineQueue, type HeldCart } from './offline'
 import { PrintArea, Receipt } from './Receipt'
@@ -139,8 +139,6 @@ function PosScreen() {
   const lotsOn = hasModule(business.type, 'lots')
   const lotsQ = useQuery({ queryKey: ['lots'], queryFn: fetchLots, enabled: lotsOn, retry: false, staleTime: 60_000, networkMode: 'always' })
   const lotSum = useMemo(() => summarizeLots(lotsQ.data ?? []), [lotsQ.data])
-  const staffQ = useQuery({ queryKey: ['staff'], queryFn: fetchStaff, enabled: salon, retry: false, staleTime: 5 * 60_000 })
-  const staff = useMemo(() => staffQ.data ?? [], [staffQ.data])
   const [staffId, setStaffId] = useState<string | null>(salon ? profile.id : null)
   const [params, setParams] = useSearchParams()
   const [appointment, setAppointment] = useState<Appointment | null>(null)
@@ -610,25 +608,6 @@ function PosScreen() {
                 <span className="font-semibold text-ink lg:hidden"> · {formatEUR(t?.total ?? 0)}</span>
               </div>
             </button>
-              {salon && staff.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-line py-0.5 pl-1 pr-2 text-sm font-semibold">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] text-white" style={{ background: staffColor(l.staffId ?? '', staff) }}>
-                    {initials(staff.find((x) => x.id === l.staffId)?.full_name ?? '?')}
-                  </span>
-                  <select
-                    aria-label={`Kush e kreu: ${l.product.name}`}
-                    value={l.staffId ?? ''}
-                    onChange={(e) => setCart((c) => setLineStaff(c, l.key, e.target.value))}
-                    className="bg-transparent focus:outline-none"
-                  >
-                    {staff.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.full_name.split(' ')[0]}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-              )}
             </div>
             <div className="flex items-center gap-2">
               <button
