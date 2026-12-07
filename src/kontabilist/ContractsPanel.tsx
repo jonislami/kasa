@@ -1,22 +1,32 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileSignature } from 'lucide-react'
+import { FileSignature, Pause, Play, Receipt, Square, Trash2 } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select } from '@/components/ui'
 import { formatDecimal, parseDecimal } from '@/lib/decimal'
 import { kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
-import { deleteContract, fetchContracts, saveContract, type Contract, type ContractRow } from './work'
+import { CONTRACT_STATUS, deleteContract, fetchContracts, saveContract, setContractStatus, type Contract, type ContractItem, type ContractRow, type ContractStatus } from './work'
 import { downloadSheets } from './xls'
 
-/** Service contracts and monthly fees of all clients, with what each owes the office (admins). */
-export function ContractsPanel() {
+/**
+ * Service contracts of all clients: the services included in the fee and those billed apart, the fee, the period, the
+ * billing day, the status (a suspended or ended contract is not billed any more) and what each client owes (admins).
+ */
+export function ContractsPanel({ onBilling }: { onBilling?: (clientId: string) => void }) {
+  const qc = useQueryClient()
   const contracts = useQuery({ queryKey: ['acc-contracts'], queryFn: fetchContracts })
+  const status = useMutation({
+    mutationFn: (v: { clientId: string; status: ContractStatus }) => setContractStatus(v.clientId, v.status),
+    onSuccess: () => {
+      for (const k of ['acc-contracts', 'acc-client-contract', 'acc-office-billing', 'acc-office-overview']) void qc.invalidateQueries({ queryKey: [k] })
+    },
+  })
   const [edit, setEdit] = useState<{ clientId: string; name: string; contract: Contract | null } | null>(null)
   const [onlyMissing, setOnlyMissing] = useState(false)
   const rows = (contracts.data ?? []).filter((r) => r.client_active && (!onlyMissing || !r.contract))
-  const monthly = (contracts.data ?? []).reduce((a, r) => a + (r.contract?.active ? r.contract.monthly_fee : 0), 0)
+  const monthly = (contracts.data ?? []).reduce((a, r) => a + (r.contract?.status === 'active' ? r.contract.monthly_fee : 0), 0)
   const open = (contracts.data ?? []).reduce((a, r) => a + r.open, 0)
   return (
     <div className="flex flex-col gap-4">
@@ -47,8 +57,22 @@ export function ContractsPanel() {
               void downloadSheets('kontratat.xlsx', [
                 {
                   name: 'Kontratat',
-                  columns: ['Klienti', 'NUI', 'Shërbimet', 'Tarifa mujore', 'TVSH %', 'Nga', 'Deri', 'Aktive', 'Detyrimi', 'Me afat të kaluar'],
-                  rows: rows.map((r) => [r.client_name, r.client_nui ?? '', r.contract?.services ?? '', r.contract?.monthly_fee ?? '', r.contract?.vat_rate ?? '', r.contract?.start_date ?? '', r.contract?.end_date ?? '', r.contract ? (r.contract.active ? 'Po' : 'Jo') : '', r.open, r.overdue]),
+                  columns: ['Klienti', 'NUI', 'Shërbimet', 'Të përfshira', 'Faturohen veçmas', 'Tarifa mujore', 'TVSH %', 'Nga', 'Deri', 'Dita e faturimit', 'Statusi', 'Detyrimi', 'Me afat të kaluar'],
+                  rows: rows.map((r) => [
+                    r.client_name,
+                    r.client_nui ?? '',
+                    r.contract?.services ?? '',
+                    (r.contract?.items ?? []).filter((i) => i.included).map((i) => i.name).join(', '),
+                    (r.contract?.items ?? []).filter((i) => !i.included).map((i) => `${i.name} ${i.price}`).join(', '),
+                    r.contract?.monthly_fee ?? '',
+                    r.contract?.vat_rate ?? '',
+                    r.contract ? formatDay(r.contract.start_date) : '',
+                    r.contract?.end_date ? formatDay(r.contract.end_date) : '',
+                    r.contract?.billing_day ?? '',
+                    r.contract?.status ? CONTRACT_STATUS[r.contract.status].label : '',
+                    r.open,
+                    r.overdue,
+                  ]),
                 },
               ])
             }
@@ -70,9 +94,27 @@ export function ContractsPanel() {
                   <div className="font-semibold">{r.client_name}</div>
                   <div className="truncate text-xs text-muted">
                     {r.contract
-                      ? [r.contract.services, `nga ${formatDay(r.contract.start_date)}`, r.contract.end_date && `deri ${formatDay(r.contract.end_date)}`, `faturohet më ${r.contract.billing_day} të muajit`].filter(Boolean).join(' · ')
+                      ? [
+                          r.contract.services,
+                          `nga ${formatDay(r.contract.start_date)}`,
+                          r.contract.end_date && `deri ${formatDay(r.contract.end_date)}`,
+                          `faturohet më ${r.contract.billing_day} të muajit`,
+                          r.last_period && `faturuar deri ${formatDay(r.last_period).slice(3)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
                       : 'Pa kontratë'}
                   </div>
+                  {r.contract && (r.contract.items?.length ?? 0) > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {r.contract.items!.map((i) => (
+                        <span key={i.id ?? i.name} className={cn('rounded-md px-1.5 py-0.5 text-[11px]', i.included ? 'bg-ok-100 text-ok-700' : 'bg-amber-100 text-amber-700')}>
+                          {i.name}
+                          {!i.included && ` · ${formatEUR(i.price)}`}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {r.contract && (
                   <div className="text-right">
@@ -80,15 +122,39 @@ export function ContractsPanel() {
                     {r.open > 0 && <div className={cn('text-xs', r.overdue > 0 ? 'font-semibold text-warn-700' : 'text-muted')}>detyrim {formatEUR(r.open)}</div>}
                   </div>
                 )}
-                {r.contract && !r.contract.active && <Badge tone="neutral">Joaktive</Badge>}
-                <Button size="sm" variant={r.contract ? 'secondary' : 'primary'} onClick={() => setEdit({ clientId: r.client_id, name: r.client_name, contract: r.contract })}>
-                  {r.contract ? 'Ndrysho' : 'Shto kontratë'}
-                </Button>
+                {r.contract?.status && <Badge tone={CONTRACT_STATUS[r.contract.status].tone}>{CONTRACT_STATUS[r.contract.status].label}</Badge>}
+                {(r.pending_work ?? 0) > 0 && <Badge tone="amber">{r.pending_work} punë pa faturuar</Badge>}
+                <div className="flex gap-1">
+                  {r.contract && r.contract.status === 'active' && (
+                    <button type="button" title="Pezullo – ndalet faturimi" aria-label="Pezullo" onClick={() => confirm(`Ta pezulloj kontratën e ${r.client_name}? Faturimi i muajve të ardhshëm ndalet.`) && status.mutate({ clientId: r.client_id, status: 'suspended' })} className="flex h-9 w-9 items-center justify-center rounded-ctl border border-line text-muted hover:text-amber-700">
+                      <Pause className="h-4 w-4" />
+                    </button>
+                  )}
+                  {r.contract && r.contract.status !== 'active' && (
+                    <button type="button" title="Rifillo kontratën" aria-label="Rifillo" onClick={() => status.mutate({ clientId: r.client_id, status: 'active' })} className="flex h-9 w-9 items-center justify-center rounded-ctl border border-line text-muted hover:text-brand-600">
+                      <Play className="h-4 w-4" />
+                    </button>
+                  )}
+                  {r.contract && r.contract.status !== 'ended' && (
+                    <button type="button" title="Përfundo kontratën" aria-label="Përfundo" onClick={() => confirm(`Ta përfundoj kontratën e ${r.client_name}? Nuk faturohet më.`) && status.mutate({ clientId: r.client_id, status: 'ended' })} className="flex h-9 w-9 items-center justify-center rounded-ctl border border-line text-muted hover:text-warn-700">
+                      <Square className="h-4 w-4" />
+                    </button>
+                  )}
+                  {onBilling && r.contract && (
+                    <button type="button" title="Faturat e këtij klienti" aria-label="Faturat" onClick={() => onBilling(r.client_id)} className="flex h-9 w-9 items-center justify-center rounded-ctl border border-line text-muted hover:text-brand-600">
+                      <Receipt className="h-4 w-4" />
+                    </button>
+                  )}
+                  <Button size="sm" variant={r.contract ? 'secondary' : 'primary'} onClick={() => setEdit({ clientId: r.client_id, name: r.client_name, contract: r.contract })}>
+                    {r.contract ? 'Ndrysho' : 'Shto kontratë'}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
         )}
       </Card>
+      {status.error && <p className="text-sm text-warn-700">{(status.error as Error).message}</p>}
       <ContractDialog value={edit} onClose={() => setEdit(null)} />
     </div>
   )
@@ -96,7 +162,8 @@ export function ContractsPanel() {
 
 export function ContractDialog({ value, onClose }: { value: { clientId: string; name: string; contract: Contract | null } | null; onClose: () => void }) {
   const qc = useQueryClient()
-  const [f, setF] = useState({ start_date: '', end_date: '', monthly_fee: '', vat_rate: 0, services: '', billing_day: 1, payment_days: 15, active: true, note: '' })
+  const [f, setF] = useState({ start_date: '', end_date: '', monthly_fee: '', vat_rate: 0, services: '', billing_day: 1, payment_days: 15, status: 'active' as ContractStatus, note: '' })
+  const [items, setItems] = useState<(Omit<ContractItem, 'price'> & { price: string })[]>([])
   useEffect(() => {
     if (!value) return
     const c = value.contract
@@ -108,13 +175,16 @@ export function ContractDialog({ value, onClose }: { value: { clientId: string; 
       services: c?.services ?? 'Kontabiliteti mujor, deklarimi i TVSH-së dhe i pagave',
       billing_day: c?.billing_day ?? 1,
       payment_days: c?.payment_days ?? 15,
-      active: c?.active ?? true,
+      status: c?.status ?? (c && !c.active ? 'suspended' : 'active'),
       note: c?.note ?? '',
     })
+    setItems((c?.items ?? []).map((i) => ({ ...i, price: i.price ? formatDecimal(i.price, 2) : '' })))
   }, [value])
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['acc-contracts'] })
     void qc.invalidateQueries({ queryKey: ['acc-client-contract'] })
+    void qc.invalidateQueries({ queryKey: ['acc-office-billing'] })
+    void qc.invalidateQueries({ queryKey: ['acc-office-overview'] })
   }
   const save = useMutation({
     mutationFn: () =>
@@ -127,8 +197,10 @@ export function ContractDialog({ value, onClose }: { value: { clientId: string; 
         services: f.services,
         billing_day: f.billing_day,
         payment_days: f.payment_days,
-        active: f.active,
+        status: f.status,
+        active: f.status === 'active',
         note: f.note,
+        items: items.filter((i) => i.name.trim()).map((i) => ({ name: i.name.trim(), included: i.included, price: i.included ? 0 : parseDecimal(i.price) || 0, vat_rate: i.vat_rate })),
       }),
     onSuccess: () => {
       refresh()
@@ -164,7 +236,7 @@ export function ContractDialog({ value, onClose }: { value: { clientId: string; 
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <Input label="Shërbimet" value={f.services} onChange={(e) => setF({ ...f, services: e.target.value })} />
+          <Input label="Përshkrimi i tarifës në faturë" value={f.services} onChange={(e) => setF({ ...f, services: e.target.value })} />
         </div>
         <Input label="Tarifa mujore me TVSH (€)" inputMode="decimal" value={f.monthly_fee} onChange={(e) => setF({ ...f, monthly_fee: e.target.value })} />
         <Select label="TVSH" value={String(f.vat_rate)} onChange={(e) => setF({ ...f, vat_rate: Number(e.target.value) })} options={[{ value: '0', label: 'Pa TVSH (0%)' }, { value: '18', label: '18%' }, { value: '8', label: '8%' }]} />
@@ -175,9 +247,42 @@ export function ContractDialog({ value, onClose }: { value: { clientId: string; 
         <div className="sm:col-span-2">
           <Input label="Shënim" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </div>
-        <label className="flex items-center gap-2 sm:col-span-2">
-          <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Aktive (faturohet çdo muaj)
-        </label>
+        <div className="sm:col-span-2">
+          <Select
+            label="Statusi (e pezulluar ose e përfunduar nuk faturohet më)"
+            value={f.status}
+            onChange={(e) => setF({ ...f, status: e.target.value as ContractStatus })}
+            options={(Object.keys(CONTRACT_STATUS) as ContractStatus[]).map((k) => ({ value: k, label: CONTRACT_STATUS[k].label }))}
+          />
+        </div>
+      </div>
+      <div className="mt-5">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-[14px] font-semibold">Shërbimet e kontratës</h3>
+          <button type="button" className="text-sm font-semibold text-brand-600" onClick={() => setItems([...items, { name: '', included: true, price: '', vat_rate: f.vat_rate }])}>
+            + Shto shërbim
+          </button>
+        </div>
+        {items.length === 0 ? (
+          <p className="text-sm text-muted">Shëno shërbimet që përfshihen në tarifë (p.sh. librat, TVSH-ja, pagat) dhe ato që faturohen veçmas me çmimin e tyre (p.sh. deklarata vjetore).</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {items.map((it, k) => {
+              const set = (patch: Partial<typeof it>) => setItems(items.map((x, i) => (i === k ? { ...x, ...patch } : x)))
+              return (
+                <div key={k} className="grid grid-cols-[1fr_150px_90px_90px_36px] items-end gap-2">
+                  <Input aria-label="Shërbimi" placeholder="Shërbimi" value={it.name} onChange={(e) => set({ name: e.target.value })} />
+                  <Select aria-label="Si faturohet" value={it.included ? 'in' : 'out'} onChange={(e) => set({ included: e.target.value === 'in' })} options={[{ value: 'in', label: 'Në tarifë' }, { value: 'out', label: 'Faturohet veçmas' }]} />
+                  <Input aria-label="Çmimi me TVSH" placeholder="Çmimi" inputMode="decimal" disabled={it.included} value={it.included ? '' : it.price} onChange={(e) => set({ price: e.target.value })} />
+                  <Select aria-label="TVSH" disabled={it.included} value={String(it.vat_rate)} onChange={(e) => set({ vat_rate: Number(e.target.value) })} options={[{ value: '0', label: '0%' }, { value: '18', label: '18%' }, { value: '8', label: '8%' }]} />
+                  <button type="button" aria-label="Hiq shërbimin" onClick={() => setItems(items.filter((_, i) => i !== k))} className="mb-1 flex h-10 w-9 items-center justify-center rounded-ctl text-muted hover:text-warn-700">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
       {save.error && <p className="mt-3 text-sm text-warn-700">{(save.error as Error).message}</p>}
     </Dialog>
