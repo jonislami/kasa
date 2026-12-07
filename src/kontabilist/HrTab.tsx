@@ -18,6 +18,7 @@ import { EmployeeImportDialog } from './EmployeeImport'
 import { downloadContract, downloadLeaveDecision } from './officeFormsApi'
 import { EmployeeAvatar, EmployeeDossierDialog, usePhotoUrls, type OfficeRole } from './EmployeeDossier'
 import { setEmployeePhoto } from './daily'
+import { useCan } from './perms'
 
 export type HrView = 'employees' | 'attendance' | 'leaves'
 
@@ -36,6 +37,8 @@ export function HrTab({ client, view, role = 'accountant' }: { client: Client; v
 // Employees
 // ---------------------------------------------------------------------------
 function EmployeesView({ client, role, list, loading, error }: { client: Client; role: OfficeRole; list: Employee[]; loading: boolean; error: Error | null }) {
+  const can = useCan()
+  const canEdit = can('hr.edit', 'payroll.prepare')
   const [edit, setEdit] = useState<Partial<Employee> | null>(null)
   const [dossier, setDossier] = useState<Employee | null>(null)
   const photos = usePhotoUrls(client.id)
@@ -73,10 +76,12 @@ function EmployeesView({ client, role, list, loading, error }: { client: Client;
             >
               <FileSpreadsheet className="h-4 w-4" /> Excel
             </Button>
-            <Button variant="secondary" onClick={() => setImporting(true)}>
-              <Upload className="h-4 w-4" /> Importo listën
-            </Button>
-            <Button onClick={() => setEdit({ contract: 'indefinite', primary_job: true, start_date: kosovoDateISO(), gross_salary: 0, emp_pension_pct: 5, er_pension_pct: 5, work_days: 5, weekly_hours: 40, active: true })}>
+            {can('hr.edit') && (
+              <Button variant="secondary" onClick={() => setImporting(true)}>
+                <Upload className="h-4 w-4" /> Importo listën
+              </Button>
+            )}
+            <Button className={cn(!can('hr.edit') && 'hidden')} onClick={() => setEdit({ contract: 'indefinite', primary_job: true, start_date: kosovoDateISO(), gross_salary: 0, emp_pension_pct: 5, er_pension_pct: 5, work_days: 5, weekly_hours: 40, active: true })}>
               <UserPlus className="h-4 w-4" /> Punonjës i ri
             </Button>
           </div>
@@ -91,10 +96,10 @@ function EmployeesView({ client, role, list, loading, error }: { client: Client;
           <ul className="divide-y divide-line">
             {shown.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
-                <button type="button" title="Dosja dhe fotografia" onClick={() => setDossier(e)}>
+                <button type="button" title="Dosja dhe fotografia" disabled={!can('hr.files')} onClick={() => setDossier(e)}>
                   <EmployeeAvatar e={e} url={photos[e.id]} />
                 </button>
-                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEdit(e)}>
+                <button type="button" className="min-w-0 flex-1 text-left" disabled={!canEdit} onClick={() => setEdit(e)}>
                   <div className="font-semibold text-brand-600 hover:underline">
                     {fullName(e)} {!e.active && <Badge tone="neutral">Joaktiv</Badge>}
                   </div>
@@ -104,7 +109,7 @@ function EmployeesView({ client, role, list, loading, error }: { client: Client;
                 </button>
                 <div className="text-right font-semibold tabular-nums">{formatEUR(e.gross_salary)}</div>
                 <div className="flex gap-1">
-                  <Button size="sm" variant="secondary" title="Dosja e punonjësit: dokumentet dhe fotografia" onClick={() => setDossier(e)}>
+                  <Button size="sm" variant="secondary" className={cn(!can('hr.files') && 'hidden')} title="Dosja e punonjësit: dokumentet dhe fotografia" onClick={() => setDossier(e)}>
                     <FolderOpen className="h-4 w-4" /> <span className="hidden sm:inline">Dosja</span>
                   </Button>
                   <Button size="sm" variant="secondary" title="Historiku i marrëdhënies së punës" onClick={() => setHist(e)}>
@@ -349,6 +354,7 @@ function HistoryDialog({ employee, onClose }: { employee: Employee | null; onClo
 // ---------------------------------------------------------------------------
 function AttendanceView({ client }: { client: Client }) {
   const qc = useQueryClient()
+  const can = useCan()
   const [month, setMonth] = useState(() => monthStart())
   const [brush, setBrush] = useState<AttStatus | null>('present')
   const data = useQuery({ queryKey: ['client', client.id, 'attendance', month], queryFn: () => fetchAttendance(client.id, month) })
@@ -424,7 +430,7 @@ function AttendanceView({ client }: { client: Client }) {
             </button>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" disabled={!rows.length} loading={mark.isPending} onClick={fillMonth} title="Shënon 'Prezent' në ditët e punës deri sot që janë ende bosh">
+            <Button variant="secondary" className={cn(!can('hr.attendance') && 'hidden')} disabled={!rows.length} loading={mark.isPending} onClick={fillMonth} title="Shënon 'Prezent' në ditët e punës deri sot që janë ende bosh">
               <CalendarCheck className="h-4 w-4" /> Mbush ditët e punës
             </Button>
             <Button variant="secondary" disabled={!rows.length} onClick={() => void xlsx()}>
@@ -483,7 +489,7 @@ function AttendanceView({ client }: { client: Client }) {
                             <button
                               type="button"
                               disabled={outside || mark.isPending}
-                              onClick={() => mark.mutate([{ employee_id: r.employee_id, day: d, status: brush }])}
+                              onClick={() => can('hr.attendance') && mark.mutate([{ employee_id: r.employee_id, day: d, status: brush }])}
                               title={s.status ? `${ATT[s.status].label}${s.auto ? ' (nga kalendari / pushimet)' : ''}` : 'Pa shënim'}
                               className={cn('h-7 w-7 rounded text-[11px] font-semibold', s.status ? ATT[s.status].cls : 'border border-dashed border-line', s.auto && s.status && 'opacity-60', outside && 'invisible')}
                             >
@@ -516,6 +522,8 @@ type PrintDoc = { kind: 'decision'; e: Employee; leave: Leave } | { kind: 'repor
 
 function LeavesView({ client, year, setYear, list, loading }: { client: Client; year: number; setYear: (y: number) => void; list: Employee[]; loading: boolean }) {
   const qc = useQueryClient()
+  const can = useCan()
+  const canLeave = can('hr.leave')
   const [add, setAdd] = useState<{ employee_id?: string } | null>(null)
   const [print, setPrint] = useState<PrintDoc | null>(null)
   // the decision opens in the preview (with the business's stamp and signature) to print or save as PDF;
@@ -563,7 +571,7 @@ function LeavesView({ client, year, setYear, list, loading }: { client: Client; 
             <Button variant="secondary" disabled={!active.length} onClick={() => void planXlsx()} title="Tabela e pushimit vjetor (punëtorët × ditët e vitit)">
               <FileSpreadsheet className="h-4 w-4" /> Tabela e pushimit vjetor
             </Button>
-            <Button disabled={!active.length} onClick={() => setAdd({})}>
+            <Button className={cn(!canLeave && 'hidden')} disabled={!active.length} onClick={() => setAdd({})}>
               <Plus className="h-4 w-4" /> Shto pushim
             </Button>
           </div>
@@ -611,7 +619,7 @@ function LeavesView({ client, year, setYear, list, loading }: { client: Client; 
                         <td className="px-2 text-right tabular-nums">{days(other)}</td>
                         <td className="px-5 text-right">
                           <div className="flex justify-end gap-1">
-                            <Button size="sm" variant="secondary" onClick={() => setAdd({ employee_id: e.id })}>
+                            <Button size="sm" variant="secondary" className={cn(!canLeave && 'hidden')} onClick={() => setAdd({ employee_id: e.id })}>
                               <Plus className="h-4 w-4" />
                             </Button>
                             <Button size="sm" variant="secondary" title="Raporti i pushimeve" onClick={() => setPrint({ kind: 'report', e })}>
@@ -632,7 +640,7 @@ function LeavesView({ client, year, setYear, list, loading }: { client: Client; 
                               <Button size="sm" variant="ghost" loading={decision.isPending && decision.variables?.leave.id === l.id} onClick={() => openDecision(e, l)} title="Vendimi: pamja, PDF, printimi">
                                 <Printer className="h-4 w-4" /> Vendimi
                               </Button>
-                              <button type="button" aria-label="Fshi" onClick={() => confirm('Ta fshij këtë pushim?') && del.mutate(l.id)} className="inline-flex h-9 w-9 items-center justify-center rounded-ctl text-muted hover:bg-warn-100 hover:text-warn-700">
+                              <button type="button" aria-label="Fshi" onClick={() => confirm('Ta fshij këtë pushim?') && del.mutate(l.id)} className={cn(!canLeave && 'hidden', 'inline-flex h-9 w-9 items-center justify-center rounded-ctl text-muted hover:bg-warn-100 hover:text-warn-700')}>
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             </div>

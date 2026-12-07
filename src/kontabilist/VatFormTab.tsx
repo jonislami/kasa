@@ -19,6 +19,7 @@ import {
   type Boxes,
   type FormLine,
 } from './vat'
+import { useCan } from './perms'
 
 const n2 = (v: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
 
@@ -30,6 +31,7 @@ export function VatFormTab({ client }: { client: Client }) {
   const d = form.data
   const [manual, setManual] = useState<Boxes>({})
   const [carry, setCarry] = useState<number>(0)
+  const can = useCan()
   const [refund, setRefund] = useState<number>(0)
   const [fileOpen, setFileOpen] = useState(false)
   const [printing, setPrinting] = useState(false)
@@ -124,12 +126,12 @@ export function VatFormTab({ client }: { client: Client }) {
           <Button variant="secondary" onClick={() => setPrinting(true)} disabled={!d}>
             <Printer className="h-4 w-4" /> Printo / PDF
           </Button>
-          {!filed && (
+          {!filed && can('tax.prepare') && (
             <Button variant="secondary" loading={save.isPending && !fileOpen} onClick={() => save.mutate({ status: 'draft' })} disabled={!d}>
               <Save className="h-4 w-4" /> Ruaj
             </Button>
           )}
-          {filed ? (
+          {!can('tax.file') ? null : filed ? (
             <Button variant="secondary" onClick={() => save.mutate({ status: 'draft' })} loading={save.isPending}>
               Rihape
             </Button>
@@ -247,6 +249,7 @@ function Sum({ label, value, tone }: { label: string; value: number; tone?: 'war
 }
 
 function FileDialog({ open, toPay, loading, onClose, onSave }: { open: boolean; toPay: number; loading: boolean; onClose: () => void; onSave: (p: { filed_at: string; reference?: string; paid_at?: string | null; paid_amount?: number | null }) => void }) {
+  const can = useCan()
   const [f, setF] = useState({ filed_at: kosovoDateISO(), reference: '', paid: false, paid_at: kosovoDateISO() })
   useEffect(() => {
     if (open) setF({ filed_at: kosovoDateISO(), reference: '', paid: false, paid_at: kosovoDateISO() })
@@ -271,7 +274,7 @@ function FileDialog({ open, toPay, loading, onClose, onSave }: { open: boolean; 
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="Data e dorëzimit" type="date" value={f.filed_at} onChange={(e) => setF({ ...f, filed_at: e.target.value })} />
         <Input label="Nr. i konfirmimit (EDI)" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
-        {toPay > 0 && (
+        {toPay > 0 && can('tax.pay') && (
           <label className="flex items-center gap-2 sm:col-span-2">
             <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={f.paid} onChange={(e) => setF({ ...f, paid: e.target.checked })} /> E paguar {formatEUR(toPay)}
           </label>

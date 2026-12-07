@@ -34,6 +34,8 @@ import {
 import { BankImportDialog } from './BankImport'
 import { formatIban, ibanProblem, KOSOVO_BANKS } from './banks'
 import { downloadSheets } from './xls'
+import { useCan } from './perms'
+import { fetchEmployees } from './payroll'
 
 const IN_CATS: TxCategory[] = ['income', 'owner', 'loan', 'interest', 'other']
 const OUT_CATS: TxCategory[] = ['wages', 'taxes', 'vat', 'contributions', 'loan', 'interest', 'owner', 'bank_fee', 'other']
@@ -54,6 +56,8 @@ export function BankTab({ client, from, to, onChanged }: { client: Client; from:
   const [importOpen, setImportOpen] = useState(false)
   const [reconcile, setReconcile] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const can = useCan()
+  const canBank = can('bank.edit')
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['client', client.id] })
@@ -69,7 +73,7 @@ export function BankTab({ client, from, to, onChanged }: { client: Client; from:
           title="Asnjë arkë apo llogari bankare"
           text="Shto arkën dhe llogaritë bankare të kompanisë me gjendjen fillestare. Pastaj pagesat e faturave, ekstraktet bankare dhe lëvizjet e tjera dalin këtu."
           action={
-            <div className="flex flex-wrap justify-center gap-2">
+            canBank && <div className="flex flex-wrap justify-center gap-2">
               <Button variant="secondary" onClick={() => setEditAcc({ kind: 'cash', name: 'Arka', opening_balance: 0 })}>
                 <Banknote className="h-4 w-4" /> Shto arkën
               </Button>
@@ -108,7 +112,7 @@ export function BankTab({ client, from, to, onChanged }: { client: Client; from:
         <div className="flex flex-col justify-between gap-2 rounded-card border border-dashed border-field p-4">
           <div className="text-sm text-muted">Gjithsej sot</div>
           <div className="text-[22px] font-semibold tracking-[-0.015em] tabular-nums">{formatEUR(total)}</div>
-          <div className="flex gap-2">
+          <div className={cn('flex gap-2', !canBank && 'hidden')}>
             <Button size="sm" variant="secondary" onClick={() => setEditAcc({ kind: 'bank', name: '', opening_balance: 0 })}>
               <Plus className="h-4 w-4" /> Llogari
             </Button>
@@ -134,7 +138,7 @@ export function BankTab({ client, from, to, onChanged }: { client: Client; from:
           onTransfer={() => setMove('transfer')}
           onImport={() => setImportOpen(true)}
           onReconcile={() => setReconcile(true)}
-          onEdit={() => setEditAcc(account)}
+          onEdit={canBank ? () => setEditAcc(account) : undefined}
           onChanged={refresh}
         />
       )}
@@ -185,9 +189,15 @@ function Ledger({
   onTransfer: () => void
   onImport: () => void
   onReconcile: () => void
-  onEdit: () => void
+  onEdit?: () => void
   onChanged: () => void
 }) {
+  const can = useCan()
+  const cash = account.kind === 'cash'
+  // 0065: the cash book by action (in / out / transfer); the bank account with bank.edit
+  const canIn = cash ? can('cash.in') : can('bank.edit')
+  const canOut = cash ? can('cash.out') : can('bank.edit')
+  const canTransfer = cash ? can('cash.transfer', 'bank.edit') : can('bank.edit')
   const led = useQuery({ queryKey: ['client', 'ledger', account.id, from, to], queryFn: () => fetchLedger(account.id, from, to) })
   const del = useMutation({ mutationFn: deleteTransaction, onSuccess: onChanged })
   let bal = led.data?.opening ?? 0
@@ -199,8 +209,11 @@ function Ledger({
     downloadSheets(`${account.name.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}-${from}-${to}.xlsx`, [
       {
         name: account.kind === 'cash' ? 'Libri i arkës' : 'Libri bankar',
-        columns: ['Data', 'Përshkrimi', 'Kategoria', 'Referenca', 'Hyrje', 'Dalje', 'Saldo'],
-        rows: [[from, 'Saldo fillestare', '', '', null, null, led.data?.opening ?? 0], ...rows.map((r) => [r.date, r.text || r.partner || '', TX_LABELS[r.category], r.reference, r.amount > 0 ? r.amount : null, r.amount < 0 ? -r.amount : null, r.balance])],
+        columns: ['Data', 'Përshkrimi', 'Kategoria', 'Referenca', 'Përgjegjës', 'Regjistroi', 'Hyrje', 'Dalje', 'Saldo'],
+        rows: [
+          [from, 'Saldo fillestare', '', '', '', '', null, null, led.data?.opening ?? 0],
+          ...rows.map((r) => [r.date, r.text || r.partner || '', TX_LABELS[r.category], r.reference, r.person ?? '', r.by ?? '', r.amount > 0 ? r.amount : null, r.amount < 0 ? -r.amount : null, r.balance]),
+        ],
       },
     ])
 
@@ -210,9 +223,11 @@ function Ledger({
         <div>
           <h2 className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]">
             {account.kind === 'cash' ? 'Libri i arkës' : 'Libri bankar'} · {account.name}
-            <button type="button" aria-label="Ndrysho llogarinë" onClick={onEdit} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-bg">
-              <Pencil className="h-4 w-4" />
-            </button>
+            {onEdit && (
+              <button type="button" aria-label="Ndrysho llogarinë" onClick={onEdit} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-bg">
+                <Pencil className="h-4 w-4" />
+              </button>
+            )}
           </h2>
           {led.data && (
             <p className="text-sm text-muted">
@@ -221,21 +236,27 @@ function Ledger({
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={onIn}>
-            <ArrowDownLeft className="h-4 w-4" /> Hyrje
-          </Button>
-          <Button variant="secondary" onClick={onOut}>
-            <ArrowUpRight className="h-4 w-4" /> Dalje
-          </Button>
-          <Button variant="secondary" onClick={onTransfer}>
-            <ArrowLeftRight className="h-4 w-4" /> Transfer
-          </Button>
-          {account.kind === 'bank' && (
+          {canIn && (
+            <Button variant="secondary" onClick={onIn}>
+              <ArrowDownLeft className="h-4 w-4" /> Hyrje
+            </Button>
+          )}
+          {canOut && (
+            <Button variant="secondary" onClick={onOut}>
+              <ArrowUpRight className="h-4 w-4" /> Dalje
+            </Button>
+          )}
+          {canTransfer && (
+            <Button variant="secondary" onClick={onTransfer}>
+              <ArrowLeftRight className="h-4 w-4" /> {cash ? 'Në bankë' : 'Transfer'}
+            </Button>
+          )}
+          {account.kind === 'bank' && can('bank.edit') && (
             <Button variant="secondary" onClick={onImport}>
               <FileUp className="h-4 w-4" /> Ekstrakti
             </Button>
           )}
-          {account.kind === 'bank' && (
+          {account.kind === 'bank' && can('bank.edit') && (
             <Button onClick={onReconcile}>
               <Wand2 className="h-4 w-4" /> Rakordo{account.to_match ? ` (${account.to_match})` : ''}
             </Button>
@@ -267,13 +288,15 @@ function Ledger({
                 <Td className="whitespace-nowrap pl-5">{formatDay(r.date)}</Td>
                 <Td>
                   <div className="font-medium">{r.text || r.partner || TX_LABELS[r.category]}</div>
-                  <div className="text-xs text-muted">{[TX_LABELS[r.category], r.partner, r.reference].filter(Boolean).join(' · ')}</div>
+                  <div className="text-xs text-muted">
+                    {[TX_LABELS[r.category], r.partner, r.reference, r.person && `përgjegjës: ${r.person}`, r.by && `regjistroi: ${r.by}`].filter(Boolean).join(' · ')}
+                  </div>
                 </Td>
                 <Td className="text-right text-brand-600">{r.amount > 0 ? formatEUR(r.amount) : ''}</Td>
                 <Td className="text-right">{r.amount < 0 ? formatEUR(-r.amount) : ''}</Td>
                 <Td className="hidden text-right font-medium md:table-cell">{formatEUR(r.balance)}</Td>
                 <Td className="pr-5 text-right">
-                  {r.source === 'tx' && (
+                  {r.source === 'tx' && (r.transfer_group ? canTransfer : r.amount > 0 ? canIn : canOut) && (
                     <button type="button" aria-label="Fshi" title="Fshi" onClick={() => del.mutate(r.id)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-warn-100 hover:text-warn-700">
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -360,12 +383,24 @@ function AccountDialog({ clientId, value, onClose, onSaved }: { clientId: string
 
 function MoveDialog({ mode, account, accounts, clientId, onClose, onSaved }: { mode: 'in' | 'out' | 'transfer' | null; account: MoneyAccount; accounts: MoneyAccount[]; clientId: string; onClose: () => void; onSaved: () => void }) {
   const loans = useQuery({ queryKey: ['client', clientId, 'loans'], queryFn: () => fetchLoans(clientId), enabled: Boolean(mode) })
-  const [f, setF] = useState({ amount: '', date: kosovoDateISO(), category: 'other' as TxCategory, description: '', reference: '', to: '', loan: '' })
+  const [f, setF] = useState({ amount: '', date: kosovoDateISO(), category: 'other' as TxCategory, description: '', reference: '', to: '', loan: '', person: '' })
   useEffect(() => {
-    if (mode) setF({ amount: '', date: kosovoDateISO(), category: mode === 'in' ? 'owner' : mode === 'out' ? 'wages' : 'transfer', description: '', reference: '', to: accounts.find((a) => a.id !== account.id)?.id ?? '', loan: '' })
+    if (mode) {
+      // the cash goes, by default, to the bank (transfer from the cash register)
+      const other = accounts.filter((a) => a.id !== account.id)
+      const to = (account.kind === 'cash' ? other.find((a) => a.kind === 'bank') : null) ?? other[0]
+      setF({ amount: '', date: kosovoDateISO(), category: mode === 'in' ? 'owner' : mode === 'out' ? 'wages' : 'transfer', description: '', reference: '', to: to?.id ?? '', loan: '', person: '' })
+    }
   }, [mode, account.id, accounts])
+  const toAcc = accounts.find((a) => a.id === f.to)
+  // the cash book (0065): reason and responsible worker for every movement of the cash register
+  const cashMove = account.kind === 'cash' || (mode === 'transfer' && toAcc?.kind === 'cash')
+  // names to choose from: the company's employees (if the member may see them)
+  const staff = useQuery({ queryKey: ['client', clientId, 'employees-names'], queryFn: () => fetchEmployees(clientId), enabled: Boolean(mode) && cashMove, retry: false, staleTime: 5 * 60_000 })
   const save = useMutation({
     mutationFn: () => {
+      if (cashMove && mode !== 'transfer' && !f.description.trim()) throw new Error('Shkruaj arsyen e lëvizjes.')
+      if (cashMove && !f.person.trim()) throw new Error('Shkruaj punëtorin përgjegjës (inkasantin ose kush i merr paratë).')
       const amt = Math.abs(parseDecimal(f.amount))
       return saveTransaction({
         account_id: account.id,
@@ -376,6 +411,7 @@ function MoveDialog({ mode, account, accounts, clientId, onClose, onSaved }: { m
         description: f.description || undefined,
         reference: f.reference || undefined,
         loan_id: f.loan || null,
+        ...(cashMove ? { person: f.person.trim() } : {}),
       })
     },
     onSuccess: () => {
@@ -416,8 +452,23 @@ function MoveDialog({ mode, account, accounts, clientId, onClose, onSaved }: { m
           <Select label="Kredia" value={f.loan} onChange={(e) => setF({ ...f, loan: e.target.value })} options={[{ value: '', label: '—' }, ...(loans.data ?? []).map((l) => ({ value: l.id, label: `${l.lender} · ${formatEUR(l.principal)}` }))]} />
         )}
         <div className="sm:col-span-2">
-          <Input label="Përshkrimi" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+          <Input label={cashMove && mode !== 'transfer' ? 'Arsyeja' : 'Përshkrimi'} placeholder={cashMove && mode === 'in' ? 'p.sh. Dorëzimi i inkasimeve të ditës' : undefined} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
         </div>
+        {cashMove && (
+          <div className="sm:col-span-2">
+            <Input
+              label={mode === 'in' ? 'Inkasanti (kush i dorëzoi paratë)' : 'Punëtori përgjegjës'}
+              list="cash-person-list"
+              value={f.person}
+              onChange={(e) => setF({ ...f, person: e.target.value })}
+            />
+            <datalist id="cash-person-list">
+              {(staff.data ?? []).filter((e) => e.active).map((e) => (
+                <option key={e.id} value={`${e.first_name} ${e.last_name}`.trim()} />
+              ))}
+            </datalist>
+          </div>
+        )}
         <Input label="Referenca" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
       </div>
       {save.error && <p className="mt-3 text-sm text-warn-700">{(save.error as Error).message}</p>}
@@ -585,6 +636,7 @@ function LoansCard({ clientId, accounts, onChanged }: { clientId: string; accoun
   const loans = useQuery({ queryKey: ['client', clientId, 'loans'], queryFn: () => fetchLoans(clientId) })
   const [edit, setEdit] = useState<Partial<Loan> | null>(null)
   const [plan, setPlan] = useState<Loan | null>(null)
+  const canLedger = useCan()('ledger.edit')
   const del = useMutation({ mutationFn: deleteLoan, onSuccess: () => void loans.refetch() })
   const save = useMutation({
     mutationFn: () => saveLoan(clientId, edit!),
@@ -598,7 +650,7 @@ function LoansCard({ clientId, accounts, onChanged }: { clientId: string; accoun
     <Card className="p-5">
       <div className="flex items-center justify-between">
         <h2 className="text-[16px] font-semibold tracking-[-0.01em]">Kreditë dhe këstet</h2>
-        <Button size="sm" variant="secondary" onClick={() => setEdit({ lender: '', principal: 0, rate_pct: 0, months: 12, start_date: kosovoDateISO(), account_id: accounts.find((a) => a.kind === 'bank')?.id ?? null })}>
+        <Button size="sm" variant="secondary" className={cn(!canLedger && 'hidden')} onClick={() => setEdit({ lender: '', principal: 0, rate_pct: 0, months: 12, start_date: kosovoDateISO(), account_id: accounts.find((a) => a.kind === 'bank')?.id ?? null })}>
           <Plus className="h-4 w-4" /> Kredi
         </Button>
       </div>

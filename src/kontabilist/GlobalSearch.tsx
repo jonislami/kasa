@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase'
 import { addMonths, formatDay, monthStart } from '@/features/accounting/api'
 import { fetchClients } from './api'
 import { MENU, OFFICE_NAV, menuShows } from './nav'
+import { PermsContext, canAny } from './perms'
 
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
@@ -73,6 +74,7 @@ function useDebounced<T>(v: T, ms: number): T {
 export function GlobalSearch({ open, onClose, clientId, active, linked, vat = true }: { open: boolean; onClose: () => void; clientId?: string; active?: string; linked: boolean; vat?: boolean }) {
   const navigate = useNavigate()
   const [q, setQ] = useState('')
+  const perms = useContext(PermsContext)
   const [sel, setSel] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const month = addMonths(monthStart(), -1) // same list (and cache) as the companies page
@@ -103,11 +105,11 @@ export function GlobalSearch({ open, onClose, clientId, active, linked, vat = tr
           ...(clientId
             ? MENU.flatMap((g) =>
                 g.items
-                  .filter((i) => menuShows(i, { linked, vat }) && match(fold(`${i.label} ${g.group} ${i.keywords ?? ''}`)))
+                  .filter((i) => menuShows(i, { linked, vat, perms }) && match(fold(`${i.label} ${g.group} ${i.keywords ?? ''}`)))
                   .map((i) => ({ kind: 'page' as const, to: i.key === 'paneli' ? `/klient/${clientId}` : `/klient/${clientId}/${i.key}`, title: i.label, sub: g.group })),
               )
             : []),
-          ...OFFICE_NAV.filter((i) => match(fold(i.label))).map((i) => ({ kind: 'page' as const, to: i.to, title: i.label, sub: 'Zyra' })),
+          ...OFFICE_NAV.filter((i) => canAny(perms, i.perm) && match(fold(i.label))).map((i) => ({ kind: 'page' as const, to: i.to, title: i.label, sub: 'Zyra' })),
         ].slice(0, 6)
       : []
     const ds: Item[] = (dq.trim().length >= 2 ? docs.data ?? [] : []).map((d) => ({

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Keyboard, KeyRound, LogOut, Menu, Search, X } from 'lucide-react'
@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import type { AccMe, Client } from './api'
 import { GlobalSearch } from './GlobalSearch'
 import { MENU, OFFICE_NAV, menuItem, menuShows } from './nav'
+import { PermsContext, canAny } from './perms'
 import { PasswordDialog } from './PasswordDialog'
 import { ShortcutsDialog } from './shortcuts'
 import { fetchOfficeProfile } from './work'
@@ -57,6 +58,7 @@ export function Frame({
   children: ReactNode
 }) {
   const navigate = useNavigate()
+  const perms = useContext(PermsContext)
   const location = useLocation()
   const { signOut } = useAuth()
   const [rail, setRail] = useState(() => load(RAIL_KEY, false))
@@ -94,8 +96,8 @@ export function Frame({
   }, [])
 
   const groups = useMemo(
-    () => MENU.map((g) => ({ ...g, items: g.items.filter((i) => menuShows(i, { linked, vat: Boolean(client?.vat_registered) })) })).filter((g) => g.items.length),
-    [linked, client?.vat_registered],
+    () => MENU.map((g) => ({ ...g, items: g.items.filter((i) => menuShows(i, { linked, vat: Boolean(client?.vat_registered), perms })) })).filter((g) => g.items.length),
+    [linked, client?.vat_registered, perms],
   )
   const here = active ? menuItem(active) : null
 
@@ -110,7 +112,7 @@ export function Frame({
   const nav = (
     <nav className="flex h-full flex-col bg-white" aria-label="Menyja">
       <div className={cn('flex-1 overflow-y-auto py-2', narrow ? 'px-1.5' : 'px-2')}>
-        {OFFICE_NAV.map((i) => (
+        {OFFICE_NAV.filter((i) => canAny(perms, i.perm)).map((i) => (
           <NavLink
             key={i.to}
             to={i.to}

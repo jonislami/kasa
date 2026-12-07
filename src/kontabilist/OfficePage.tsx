@@ -22,12 +22,15 @@ import {
   ROLE_HELP,
   ROLE_LABELS,
   saveMember,
+  saveMemberPerms,
   saveOfficeSettings,
   setMemberPassword,
   type Member,
   type OfficeRole,
 } from './office'
 import { downloadSheets } from './xls'
+import { MemberPermsSection, permsValueOf, type PermsValue } from './MemberPerms'
+import { DEPARTMENT_LABEL, type Department } from './perms'
 import { fetchOfficeProfile, saveOfficeProfile, type OfficeProfile } from './work'
 import { deviceOf, downloadJson, fetchClientBackup, fetchSessions, logoDataUrl, readBackupFile, restoreClient, revokeSession, type RestoreResult } from './archive'
 import { supabase } from '@/lib/supabase'
@@ -109,6 +112,11 @@ function TeamTab({ members, admin }: { members: Member[]; admin: boolean }) {
             </div>
             {m.mfa && <Badge tone="success">2 faktorë</Badge>}
             {!m.active && <Badge tone="warn">Çaktivizuar</Badge>}
+            {Array.isArray(m.perms) && m.role !== 'admin' && (
+              <span className="text-xs text-muted" title={`${m.perms.length} leje`}>
+                {(m.departments ?? []).map((d) => DEPARTMENT_LABEL[d as Department] ?? d).join(', ') || 'Leje të zgjedhura'} · {m.perms.length} leje
+              </span>
+            )}
             <Badge tone={m.role === 'admin' ? 'info' : m.role === 'accountant' ? 'success' : 'neutral'}>{ROLE_LABELS[m.role]}</Badge>
             {admin && !m.is_owner && (
               <Button size="sm" variant="secondary" onClick={() => setEdit(m)}>
@@ -128,6 +136,7 @@ function MemberDialog({ value, onClose }: { value: Member | 'new' | null; onClos
   const isNew = value === 'new'
   const m = value && value !== 'new' ? value : null
   const [f, setF] = useState({ full_name: '', email: '', phone: '', password: '', role: 'accountant' as OfficeRole, active: true, all_clients: true, clients: [] as string[] })
+  const [access, setAccess] = useState<PermsValue>(permsValueOf(null))
   const [newPw, setNewPw] = useState('')
   const [pwDone, setPwDone] = useState(false)
   const clients = useQuery({ queryKey: ['acc-clients-min'], queryFn: () => fetchClients(monthStart()), enabled: Boolean(value) })
@@ -135,6 +144,7 @@ function MemberDialog({ value, onClose }: { value: Member | 'new' | null; onClos
     if (!value) return
     setNewPw('')
     setPwDone(false)
+    setAccess(permsValueOf(m))
     setF(
       m
         ? { full_name: m.full_name, email: m.email, phone: m.phone ?? '', password: '', role: m.role, active: m.active, all_clients: m.all_clients, clients: m.clients ?? [] }
@@ -144,10 +154,21 @@ function MemberDialog({ value, onClose }: { value: Member | 'new' | null; onClos
 
   const save = useMutation({
     mutationFn: async () => {
+      let id: string | null = m?.user_id ?? null
       if (isNew) {
-        await createMember({ full_name: f.full_name, email: f.email, password: f.password, role: f.role, phone: f.phone || undefined, all_clients: f.all_clients, clients: f.clients })
+        id = await createMember({ full_name: f.full_name, email: f.email, password: f.password, role: f.role, phone: f.phone || undefined, all_clients: f.all_clients, clients: f.clients })
       } else if (m) {
         await saveMember({ user_id: m.user_id, full_name: f.full_name, phone: f.phone || null, role: f.role, active: f.active, all_clients: f.all_clients, clients: f.clients })
+      }
+      // roles and permissions (0065): only when they are set or were set before
+      const hadPerms = Array.isArray(m?.perms)
+      if (id && f.role !== 'admin' && (!access.full || hadPerms)) {
+        try {
+          await saveMemberPerms(id, access.departments, access.full ? null : access.perms)
+        } catch (e) {
+          if (isNew) throw new Error(`Llogaria u krijua, por lejet jo: ${(e as Error).message} Hape anëtarin dhe ruaji përsëri.`)
+          throw e
+        }
       }
     },
     onSuccess: () => {
@@ -165,7 +186,7 @@ function MemberDialog({ value, onClose }: { value: Member | 'new' | null; onClos
       onClose={onClose}
       title={isNew ? 'Anëtar i ri i zyrës' : f.full_name}
       subtitle={isNew ? 'Hyn në KontoSef Kontabilist me këtë email dhe fjalëkalim' : m?.email}
-      width="md:max-w-[640px]"
+      width="md:max-w-[760px]"
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
@@ -227,6 +248,11 @@ function MemberDialog({ value, onClose }: { value: Member | 'new' | null; onClos
                 )}
               </div>
             )}
+          </div>
+        )}
+        {f.role !== 'admin' && (
+          <div className="sm:col-span-2">
+            <MemberPermsSection value={access} onChange={setAccess} />
           </div>
         )}
         {!isNew && (

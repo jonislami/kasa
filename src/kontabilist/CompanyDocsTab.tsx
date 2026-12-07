@@ -19,6 +19,7 @@ import {
   type CompanyDocCategory,
   type CompanyDocMeta,
 } from './companyDocs'
+import { useCan } from './perms'
 
 const day = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`
 const size = (b: number | null) => (b == null ? '' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`)
@@ -36,6 +37,7 @@ function Expiry({ d, today }: { d: CompanyDoc; today: string }) {
  * insurance policies… Search by name, plate or number; open, download; expiry dates in view.
  */
 export function CompanyDocsTab({ client, canDelete }: { client: Client; canDelete: boolean }) {
+  const canEdit = useCan()('docs.edit', 'contracts.edit')
   const qc = useQueryClient()
   const today = kosovoDateISO()
   const docs = useQuery({ queryKey: ['client', client.id, 'company-docs'], queryFn: () => fetchCompanyDocs(client.id) })
@@ -85,7 +87,7 @@ export function CompanyDocsTab({ client, canDelete }: { client: Client; canDelet
             onChange={(e) => setCategory(e.target.value as CompanyDocCategory | '')}
             options={[{ value: '', label: 'Të gjitha kategoritë' }, ...(Object.keys(COMPANY_DOC_CATEGORIES) as CompanyDocCategory[]).map((c) => ({ value: c, label: COMPANY_DOC_CATEGORIES[c].label }))]}
           />
-          <Button onClick={() => setEdit('new')}>
+          <Button className={canEdit ? undefined : 'hidden'} onClick={() => setEdit('new')}>
             <Upload className="h-4 w-4" /> Ngarko dokument
           </Button>
         </div>
@@ -138,10 +140,10 @@ export function CompanyDocsTab({ client, canDelete }: { client: Client; canDelet
                     <button type="button" title="Shkarko" onClick={() => void open(d, true)} className="flex h-9 w-9 items-center justify-center rounded-ctl text-muted hover:bg-bg hover:text-ink">
                       <Download className="h-4 w-4" />
                     </button>
-                    <button type="button" title="Ndrysho të dhënat" onClick={() => setEdit(d)} className="flex h-9 w-9 items-center justify-center rounded-ctl text-muted hover:bg-bg hover:text-ink">
+                    <button type="button" title="Ndrysho të dhënat" onClick={() => setEdit(d)} className={`${canEdit ? '' : 'hidden '}flex h-9 w-9 items-center justify-center rounded-ctl text-muted hover:bg-bg hover:text-ink`}>
                       <Pencil className="h-4 w-4" />
                     </button>
-                    {canDelete && (
+                    {canDelete && canEdit && (
                       <button
                         type="button"
                         title="Fshi"

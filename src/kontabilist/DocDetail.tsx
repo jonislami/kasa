@@ -12,6 +12,7 @@ import { InvoiceA4 } from './InvoiceA4'
 import { DocEmailHistory, InvoiceEmailDialog } from './InvoiceEmailDialog'
 import { DocLinesStockDialog } from './InvoiceStockDialog'
 import { isVatInvoice } from './invoiceVat'
+import { useCan } from './perms'
 import {
   categoryLabel,
   convertProforma,
@@ -67,6 +68,7 @@ export function DocDetailDialog({
   const [preview, setPreview] = useState(false)
   const [emailing, setEmailing] = useState(false)
   const [stocking, setStocking] = useState(false)
+  const can = useCan()
   const brand = useBrand(client.id)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -167,7 +169,10 @@ export function DocDetailDialog({
     })
 
   const open = d ? Math.round(d.open * 100) / 100 : 0
-  const canPay = d && d.kind !== 'proforma' && !(d.doc_type === 'credit_note' && d.ref_doc_id) && Math.abs(open) >= 0.01
+  const canPay = d && d.kind !== 'proforma' && !(d.doc_type === 'credit_note' && d.ref_doc_id) && Math.abs(open) >= 0.01 && can('payments.edit')
+  // 0065: correcting / issuing a sale and registering a purchase are separate permissions
+  const canWrite = d?.kind === 'purchase' ? can('purchases.edit') : can('sales.correct')
+  const canIssue = d?.kind === 'purchase' ? can('purchases.edit') : can('sales.issue')
 
   return (
     <>
@@ -181,35 +186,43 @@ export function DocDetailDialog({
           d && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2">
-                <Button variant="ghost" className="text-warn-700" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 className="h-4 w-4" /> Fshi
-                </Button>
+                {canWrite && (
+                  <Button variant="ghost" className="text-warn-700" onClick={() => setConfirmDelete(true)}>
+                    <Trash2 className="h-4 w-4" /> Fshi
+                  </Button>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
-                {d.kind === 'proforma' && !d.converted_to && (
+                {d.kind === 'proforma' && !d.converted_to && canIssue && (
                   <Button variant="secondary" loading={convert.isPending} onClick={() => convert.mutate()}>
                     <ArrowRightLeft className="h-4 w-4" /> Ktheje në faturë
                   </Button>
                 )}
                 {d.kind !== 'proforma' && d.doc_type === 'invoice' && (
                   <>
-                    <Button variant="secondary" onClick={() => correction('credit_note')}>
-                      <FilePlus2 className="h-4 w-4" /> Kreditore
-                    </Button>
-                    <Button variant="secondary" onClick={() => correction('debit_note')}>
-                      Debitore
-                    </Button>
+                    {canWrite && (
+                      <Button variant="secondary" onClick={() => correction('credit_note')}>
+                        <FilePlus2 className="h-4 w-4" /> Kreditore
+                      </Button>
+                    )}
+                    {canIssue && (
+                      <Button variant="secondary" onClick={() => correction('debit_note')}>
+                        Debitore
+                      </Button>
+                    )}
                   </>
                 )}
-                <Button variant="secondary" onClick={() => onEdit(toInput(d))}>
-                  <Pencil className="h-4 w-4" /> Ndrysho
-                </Button>
-                {d.kind === 'purchase' && d.doc_type === 'invoice' && d.lines.length > 0 && (
+                {canWrite && (
+                  <Button variant="secondary" onClick={() => onEdit(toInput(d))}>
+                    <Pencil className="h-4 w-4" /> Ndrysho
+                  </Button>
+                )}
+                {d.kind === 'purchase' && d.doc_type === 'invoice' && d.lines.length > 0 && can('inventory.edit', 'purchases.edit') && (
                   <Button variant="secondary" onClick={() => setStocking(true)}>
                     <PackagePlus className="h-4 w-4" /> Fute në stok
                   </Button>
                 )}
-                {d.kind === 'sale' && (
+                {d.kind === 'sale' && can('sales.email') && (
                   <Button variant="secondary" onClick={() => setEmailing(true)}>
                     <Mail className="h-4 w-4" /> Dërgo me email
                   </Button>
@@ -377,9 +390,11 @@ export function DocDetailDialog({
                     e.target.value = ''
                   }}
                 />
-                <Button size="sm" variant="secondary" loading={upload.isPending} onClick={() => fileRef.current?.click()}>
-                  <Upload className="h-4 w-4" /> Ngarko
-                </Button>
+                {can('docs.edit', 'purchases.edit', 'sales.issue', 'sales.correct') && (
+                  <Button size="sm" variant="secondary" loading={upload.isPending} onClick={() => fileRef.current?.click()}>
+                    <Upload className="h-4 w-4" /> Ngarko
+                  </Button>
+                )}
               </div>
               {upload.error && <p className="mb-2 text-sm text-warn-700">{(upload.error as Error).message}</p>}
               {d.files_list.length === 0 ? (

@@ -9,6 +9,7 @@ import type { NavItem } from '@/app/nav'
 import { LogoMark } from '@/components/Logo'
 import { supabaseConfigured } from '@/lib/supabase'
 import { fetchMe, type AccMe } from './api'
+import { PermsContext, permSet } from './perms'
 import { LoginPage } from './LoginPage'
 import { MfaGate } from './MfaGate'
 import { mfaStatus } from './office'
@@ -51,7 +52,7 @@ function RequireAccountant({ children }: { children: (me: AccMe) => ReactNode })
   if (m.has_business) return <Blocked title="Kjo është llogari biznesi" text="Ky program është për kontabilistët. Bizneset hyjnë në aplikacionin KontoSef." />
   if (!m.accountant) return <Blocked title="Llogaria nuk është kontabilist" text="Llogarinë e kontabilistit e krijon administratori i KontoSef-it." />
   if (!m.accountant.active) return <Blocked title="Llogaria është çaktivizuar" text="Kontakto administratorin e KontoSef-it." />
-  return <>{children(m)}</>
+  return <PermsContext.Provider value={permSet(m)}>{children(m)}</PermsContext.Provider>
 }
 
 /** Signed in; the portal itself checks which companies the account may open. */
