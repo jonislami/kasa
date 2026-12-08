@@ -12,6 +12,7 @@ import { DocDetailDialog, statusTone } from './DocDetail'
 import { ImportDialog } from './ImportDialog'
 import { InvoiceEditor, newInvoice } from './InvoiceEditor'
 import { useHotkey } from './shortcuts'
+import { useCan } from './perms'
 
 const TITLES: Record<AnyDocKind, { partner: string; empty: string; add: string }> = {
   sale: { partner: 'Blerësi', empty: 'Asnjë faturë shitjeje në këtë periudhë. Krijoje me “Faturë shitjeje” (N) ose importo nga Excel.', add: 'Faturë shitjeje' },
@@ -61,7 +62,11 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
     onChanged()
   }
   const today = kosovoDateISO()
-  const start = () => setEdit(newInvoice(kind, today >= from && today <= to ? today : to))
+  const can = useCan()
+  const canNew = kind === 'purchase' ? can('purchases.edit') : can('sales.issue')
+  const start = () => {
+    if (canNew) setEdit(newInvoice(kind, today >= from && today <= to ? today : to))
+  }
   useHotkey('n', start)
 
   // "?new=1" from the dashboard, "?doc=<id>" from the global search
@@ -181,14 +186,16 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
         }
         actions={
           <>
-            {kind !== 'proforma' && (
+            {kind !== 'proforma' && canNew && (
               <ToolButton onClick={() => setImportOpen(true)}>
                 <FileSpreadsheet className="h-3.5 w-3.5" /> Nga Excel
               </ToolButton>
             )}
-            <Button size="sm" onClick={start} title="Dokument i ri (N)">
-              <Plus className="h-4 w-4" /> {t.add}
-            </Button>
+            {canNew && (
+              <Button size="sm" onClick={start} title="Dokument i ri (N)">
+                <Plus className="h-4 w-4" /> {t.add}
+              </Button>
+            )}
           </>
         }
       />

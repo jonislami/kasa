@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Download, Link2, Pencil, Unlink } from 'lucide-react'
@@ -38,6 +38,8 @@ import { BillingTab } from './BillingTab'
 import { CompanyDocsTab } from './CompanyDocsTab'
 import { VehiclesTab } from './VehiclesTab'
 import { HrTab } from './HrTab'
+import { MENU, menuItem, menuShows } from './nav'
+import { PermsContext, canAny } from './perms'
 import { useHotkey } from './shortcuts'
 
 type TabKey = 'kontrolli' | 'dokumentet' | 'automjetet' | 'faturimi' | 'librat_atk' | 'wr' | 'punonjesit' | 'vijueshmeria' | 'pushimet' | 'inventari' | 'arkiva' | 'zyra' | 'skanimi' | 'pagat' | 'konto' | 'ditari' | 'libri' | 'bilanci' | 'pasqyrat' | 'asetet' | 'mbyllja' | 'paneli' | 'pasqyra' | 'banka' | 'tatimet' | 'tvsh_permbledhje' | 'shitjet' | 'proformat' | 'blerjet' | 'partneret' | 'borxhet' | 'tvsh' | 'fitimi' | 'arka' | 'stoku' | 'klienti'
@@ -96,6 +98,7 @@ export function ClientPage({ me }: { me: AccMe }) {
   const { id = '', tab: tabParam } = useParams()
   const base = `/klient/${id}`
   const navigate = useNavigate()
+  const perms = useContext(PermsContext)
   const go = (t: string) => navigate(t === 'paneli' ? base : `${base}/${t}`)
   const qc = useQueryClient()
   const { ctx } = useAuth()
@@ -166,6 +169,16 @@ export function ClientPage({ me }: { me: AccMe }) {
   // the VAT pages are only for a company registered for VAT (the menu hides them for the others)
   if (client && !client.vat_registered && (tab.key === 'tvsh' || tab.key === 'tvsh_permbledhje'))
     return <Navigate to={`${base}/${tab.key === 'tvsh' ? 'tatimet' : 'pasqyra'}`} replace />
+  // 0065: a page outside the member's permissions opens the first one they have
+  if (!canAny(perms, menuItem(tab.key)?.item.perm)) {
+    const first = MENU.flatMap((g) => g.items).find((i) => menuShows(i, { linked, vat: Boolean(client?.vat_registered), perms }))
+    if (first) return <Navigate to={first.key === 'paneli' ? base : `${base}/${first.key}`} replace />
+    return (
+      <CompanyShell me={me} client={client ?? null} linked={linked} active={tab.key}>
+        <p className="py-16 text-center text-[14px] text-muted">Nuk ke qasje në faqet e kësaj kompanie. Administratori i zyrës t'i cakton lejet te "Zyra dhe ekipi".</p>
+      </CompanyShell>
+    )
+  }
 
   const s = books.data?.summary
   const isCurrent = range.to >= kosovoDateISO()

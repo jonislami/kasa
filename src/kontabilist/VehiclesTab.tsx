@@ -25,6 +25,7 @@ import {
   type VehicleInput,
 } from './daily'
 import { fetchCompanyDocs, companyDocUrl } from './companyDocs'
+import { useCan } from './perms'
 
 const day = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '—')
 const km = (v: number | null) => (v == null ? '—' : `${new Intl.NumberFormat('de-DE').format(v)} km`)
@@ -42,6 +43,7 @@ function DeadlineBadge({ what, left, due, km_left }: { what: keyof typeof DEADLI
  * inspection, the service history and the next service by date or km; deadlines within 30 days are shown on top.
  */
 export function VehiclesTab({ client, canDelete }: { client: Client; canDelete: boolean }) {
+  const canEdit = useCan()('vehicles.edit')
   const qc = useQueryClient()
   const today = kosovoDateISO()
   const list = useQuery({ queryKey: ['client', client.id, 'vehicles'], queryFn: () => fetchVehicles(client.id) })
@@ -71,7 +73,7 @@ export function VehiclesTab({ client, canDelete }: { client: Client; canDelete: 
               className="h-[46px] w-full rounded-ctl border border-field bg-white pl-10 pr-3 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             />
           </div>
-          <Button onClick={() => setEdit('new')}>
+          <Button className={canEdit ? undefined : 'hidden'} onClick={() => setEdit('new')}>
             <Plus className="h-4 w-4" /> Automjet i ri
           </Button>
         </div>
@@ -164,7 +166,8 @@ export function VehiclesTab({ client, canDelete }: { client: Client; canDelete: 
       <VehicleCard
         client={client}
         vehicle={card ? (list.data ?? []).find((v) => v.id === card.id) ?? card : null}
-        canDelete={canDelete}
+        canDelete={canDelete && canEdit}
+        canEdit={canEdit}
         onClose={() => setCard(null)}
         onEdit={(v) => setEdit(v)}
         onChanged={refresh}
@@ -262,6 +265,7 @@ function VehicleCard({
   client,
   vehicle,
   canDelete,
+  canEdit = true,
   onClose,
   onEdit,
   onChanged,
@@ -269,6 +273,7 @@ function VehicleCard({
   client: Client
   vehicle: Vehicle | null
   canDelete: boolean
+  canEdit?: boolean
   onClose: () => void
   onEdit: (v: Vehicle) => void
   onChanged: () => void
@@ -320,10 +325,10 @@ function VehicleCard({
               )}
             </div>
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => onEdit(v)}>
+              <Button variant="secondary" className={canEdit ? undefined : 'hidden'} onClick={() => onEdit(v)}>
                 <Pencil className="h-4 w-4" /> Ndrysho
               </Button>
-              <Button onClick={() => setSvc({ vehicle_id: v.id, service_date: today, kind: 'service', odometer: v.odometer, description: '', workshop: null, cost: null })}>
+              <Button className={canEdit ? undefined : 'hidden'} onClick={() => setSvc({ vehicle_id: v.id, service_date: today, kind: 'service', odometer: v.odometer, description: '', workshop: null, cost: null })}>
                 <Wrench className="h-4 w-4" /> Shto servis
               </Button>
             </div>

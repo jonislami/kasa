@@ -31,6 +31,7 @@ import {
 import { downloadSheets } from './xls'
 import { AtkFormsView, downloadAtkTemplate } from './AtkFormsView'
 import { buildPayRows, fillPayTemplate } from './atkForms'
+import { useCan } from './perms'
 
 const n2 = (v: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
 const slug = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()
@@ -72,6 +73,7 @@ export function PayrollTab({ client }: { client: Client }) {
 // ---------------------------------------------------------------------------
 function PayrollMonthView({ client }: { client: Client }) {
   const qc = useQueryClient()
+  const can = useCan()
   const [month, setMonth] = useState(() => addMonths(monthStart(), -1))
   const run = useQuery({ queryKey: ['client', client.id, 'payroll', month], queryFn: () => fetchPayroll(client.id, month) })
   const r = run.data
@@ -147,17 +149,17 @@ function PayrollMonthView({ client }: { client: Client }) {
             <Button variant="secondary" onClick={() => setPrinting(lines)} disabled={!lines.length}>
               <Printer className="h-4 w-4" /> Fletëpagesat
             </Button>
-            {draft && (
+            {draft && can('payroll.prepare') && (
               <Button variant="secondary" loading={prepare.isPending} onClick={() => prepare.mutate(undefined)}>
                 <RefreshCw className="h-4 w-4" /> Rifresko
               </Button>
             )}
-            {r.status === 'draft' && (
+            {r.status === 'draft' && can('payroll.file') && (
               <Button loading={status.isPending} onClick={() => status.mutate({ status: 'confirmed' })} disabled={!lines.length}>
                 <CheckCircle2 className="h-4 w-4" /> Konfirmo
               </Button>
             )}
-            {r.status === 'confirmed' && (
+            {r.status === 'confirmed' && can('payroll.file') && (
               <>
                 <Button variant="secondary" loading={status.isPending} onClick={() => status.mutate({ status: 'draft' })}>
                   Hape
@@ -165,7 +167,7 @@ function PayrollMonthView({ client }: { client: Client }) {
                 <Button onClick={() => setFileOpen(true)}>Shëno WPK të dorëzuar</Button>
               </>
             )}
-            {r.status === 'filed' && (
+            {r.status === 'filed' && can('payroll.file') && (
               <Button variant="secondary" loading={status.isPending} onClick={() => status.mutate({ status: 'confirmed' })}>
                 Anulo dorëzimin
               </Button>
@@ -185,9 +187,11 @@ function PayrollMonthView({ client }: { client: Client }) {
             title={`Lista e pagave për ${label}`}
             text="Krijohet nga punëtorët aktivë të muajit; pushimet pa pagesë merren vetë. Pastaj shton bonuset dhe avanset dhe e konfirmon."
             action={
-              <Button loading={prepare.isPending} onClick={() => prepare.mutate(undefined)}>
-                Krijo listën e pagave
-              </Button>
+              can('payroll.prepare') && (
+                <Button loading={prepare.isPending} onClick={() => prepare.mutate(undefined)}>
+                  Krijo listën e pagave
+                </Button>
+              )
             }
           />
         </Card>

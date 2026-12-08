@@ -10,11 +10,13 @@ import { downloadSheets as downloadWorkbook } from './xls'
 import { fetchPartnerBalances } from './daily'
 import { kosovoDateISO } from '@/lib/clock'
 import { deletePartner, fetchPartners, fetchStatement, ROLE_LABEL, savePartner, type Partner, type PartnerInput, type PartnerRole, type StatementRow } from './api'
+import { useCan } from './perms'
 
 export const EMPTY_PARTNER: PartnerInput = { role: 'customer', name: '', nui: '', fiscal_number: '', vat_number: '', address: '', city: '', country: 'Kosovë', phone: '', email: '', note: '' }
 
 /** Customers and suppliers of one client, with what they owe / what is owed to them. */
 export function PartnersTab({ clientId, clientName, from, to }: { clientId: string; clientName: string; from: string; to: string }) {
+  const canEdit = useCan()('partners.edit')
   const qc = useQueryClient()
   const partners = useQuery({ queryKey: ['client', clientId, 'partners'], queryFn: () => fetchPartners(clientId) })
   const [q, setQ] = useState('')
@@ -24,7 +26,7 @@ export function PartnersTab({ clientId, clientName, from, to }: { clientId: stri
   const [params, setParams] = useSearchParams()
   useEffect(() => {
     if (params.get('new') !== '1') return
-    setEdit({ ...EMPTY_PARTNER })
+    if (canEdit) setEdit({ ...EMPTY_PARTNER })
     params.delete('new')
     setParams(params, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,9 +70,11 @@ export function PartnersTab({ clientId, clientName, from, to }: { clientId: stri
           <Button variant="secondary" onClick={() => void exportList()} disabled={!list.length}>
             Excel
           </Button>
-          <Button onClick={() => setEdit({ ...EMPTY_PARTNER })}>
-            <Plus className="h-4 w-4" /> Partner i ri
-          </Button>
+          {canEdit && (
+            <Button onClick={() => setEdit({ ...EMPTY_PARTNER })}>
+              <Plus className="h-4 w-4" /> Partner i ri
+            </Button>
+          )}
         </div>
       </div>
 
@@ -114,7 +118,7 @@ export function PartnersTab({ clientId, clientName, from, to }: { clientId: stri
                   <button type="button" title="Kartela" onClick={() => setStatement(p)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-bg hover:text-ink">
                     <FileText className="h-4 w-4" />
                   </button>
-                  <button type="button" title="Ndrysho" onClick={() => setEdit({ ...p })} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-bg hover:text-ink">
+                  <button type="button" title="Ndrysho" onClick={() => setEdit({ ...p })} className={`${canEdit ? '' : 'hidden '}inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-bg hover:text-ink`}>
                     <Pencil className="h-4 w-4" />
                   </button>
                 </Td>

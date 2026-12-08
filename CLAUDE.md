@@ -84,6 +84,12 @@ ATK kërkon që SEF të instalohet në pajisje, ta mbajë çelësin privat të s
   në kopje të shabllonëve origjinalë `public/atk/lista_pagave.xls`, `formulari_wr.xlsx` (`atkForms.ts`, `cfb.ts`; kontroll:
   `scripts/atk-forms-preview.ts`); HR: punonjësit, historiku, vijueshmëria, pushimet, kontrata/vendimi/raporti.
 - **Kontabilisti – fatura sipas TVSH-së (0061):** firma jo në TVSH lëshon "Faturë shitjeje pa TVSH" (pa nr. TVSH, norma, përmbledhje; shënimi "Shitësi nuk është i regjistruar për TVSH") dhe s'ka "Deklarata e TVSH-së" as "TVSH sipas normave" (`menuShows`); firma në TVSH lëshon "Faturë tatimore" sipas neneve 45/46 të Ligjit 05/L-037 (data e furnizimit/paradhënies, për çdo rresht baza-norma-TVSH, përmbledhja për normë, neni i lirimit 27/28/31–33, ngarkesa e kundërt neni 52). Statusi ruhet në dokument (`seller_vat`), logjika te `invoiceVat.ts`; kontroll: `scripts/invoice-a4-preview.tsx`.
+- **Kontabilisti – rolet dhe lejet e ekipit (0065, `perms.ts`, `MemberPerms.tsx`):** anëtari merr një ose disa departamente
+  (Zyra e financave, Arkëtarët, Personeli, Shitja) që përzgjedhin lejet, pastaj admini shton/heq leje për veprim (`acc_permissions`,
+  `acc_member_perms`, `acc_member_perms_save`). Pa rresht = qasje e plotë si më parë; admini ka gjithçka. Databaza kontrollon çdo shkrim
+  (`_acc_perm_guard` në tabelat e librave), leximin (RLS + kontroll në RPC-të e leximit nga `acc_perm_rpc`) – **kur rikrijohet një RPC e
+  listuar te `acc_perm_rpc`, thirr `select public._acc_apply_rpc_perms();` në fund të migrimit**. Menyja dhe butonat: `menuShows`/`useCan`.
+  Arka: çdo lëvizje kesh ka arsyen dhe punëtorin përgjegjës (`acc_transactions.person`); historiku (`acc_activity`) ruan kush/kur.
 - **Kontabiliteti i zyrës (0062) u hoq nga programi** me kërkesë të përdoruesit (faqja `/kontabiliteti` ridrejtohet te `/`;
   pa kontrata, punë të kryera, faturim të klientëve, shpenzime, libra të zyrës). Tabelat/funksionet e 0062 mbeten në databazë.
 - **Kontabilisti – puna e përditshme (0063, `daily.ts`):** fatura e blerjes (edhe e skanuar) → stok: te kompania e lidhur

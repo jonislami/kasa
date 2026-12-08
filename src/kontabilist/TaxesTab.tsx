@@ -10,6 +10,7 @@ import { formatDay, monthName } from '@/features/accounting/api'
 import type { Client } from './api'
 import { extraDeadlines, regimeIssues } from './compliance'
 import { fetchCalendar, fetchTaxOverview, FILING_LABELS, quarterTax, REGIME_LABELS, saveFiling, setTaxRegime, type Deadline, type FilingKind, type TaxRegime } from './vat'
+import { useCan } from './perms'
 
 const VAT_THRESHOLD = 30000
 
@@ -20,7 +21,12 @@ export function TaxesTab({ client, onGo }: { client: Client; onGo: (tab: string)
   const [year, setYear] = useState(() => Number(today.slice(0, 4)))
   const ov = useQuery({ queryKey: ['client', client.id, 'taxes', year], queryFn: () => fetchTaxOverview(client.id, year) })
   const cal = useQuery({ queryKey: ['calendar', 'client', client.id, today], queryFn: async () => (await fetchCalendar(addDays(today, -60), addDays(today, 120))).filter((d) => d.client_id === client.id) })
-  const [file, setFile] = useState<{ kind: FilingKind; period: string; amount: number; title: string } | null>(null)
+  const [file, setFileRaw] = useState<{ kind: FilingKind; period: string; amount: number; title: string } | null>(null)
+  const can = useCan()
+  // 0065: marking a declaration filed / paid needs tax.file or tax.pay
+  const setFile = (v: { kind: FilingKind; period: string; amount: number; title: string } | null) => {
+    if (!v || can('tax.file', 'tax.pay')) setFileRaw(v)
+  }
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['client', client.id] })
     void qc.invalidateQueries({ queryKey: ['calendar'] })
@@ -235,7 +241,7 @@ export function TaxesTab({ client, onGo }: { client: Client; onGo: (tab: string)
             ))}
           </ul>
         )}
-        <Button className="mt-3" variant="secondary" onClick={() => setFile({ kind: 'income_annual', period: `${year - 1}-01-01`, amount: 0, title: `Deklarata vjetore ${year - 1}` })}>
+        <Button className={cn('mt-3', !can('tax.file') && 'hidden')} variant="secondary" onClick={() => setFile({ kind: 'income_annual', period: `${year - 1}-01-01`, amount: 0, title: `Deklarata vjetore ${year - 1}` })}>
           <CheckCircle2 className="h-4 w-4" /> Shëno deklaratën vjetore {year - 1}
         </Button>
       </Card>
@@ -275,6 +281,7 @@ export function DeadlineRow({ d, today, onOpen, showClient }: { d: Deadline; tod
 }
 
 function FilingDialog({ clientId, value, onClose, onSaved }: { clientId: string; value: { kind: FilingKind; period: string; amount: number; title: string } | null; onClose: () => void; onSaved: () => void }) {
+  const can = useCan()
   const [f, setF] = useState({ amount: '', filed_at: kosovoDateISO(), reference: '', paid: false, paid_at: kosovoDateISO() })
   useEffect(() => {
     if (value) setF({ amount: value.amount ? String(value.amount) : '', filed_at: kosovoDateISO(), reference: '', paid: false, paid_at: kosovoDateISO() })
@@ -319,9 +326,11 @@ function FilingDialog({ clientId, value, onClose, onSaved }: { clientId: string;
         <div className="sm:col-span-2">
           <Input label="Nr. i konfirmimit" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
         </div>
-        <label className="flex items-center gap-2 sm:col-span-2">
-          <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={f.paid} onChange={(e) => setF({ ...f, paid: e.target.checked })} /> E paguar
-        </label>
+        {can('tax.pay') && (
+          <label className="flex items-center gap-2 sm:col-span-2">
+            <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={f.paid} onChange={(e) => setF({ ...f, paid: e.target.checked })} /> E paguar
+          </label>
+        )}
         {f.paid && <Input label="Data e pagesës" type="date" value={f.paid_at} onChange={(e) => setF({ ...f, paid_at: e.target.value })} />}
       </div>
       {save.error && <p className="mt-3 text-sm text-warn-700">{(save.error as Error).message}</p>}

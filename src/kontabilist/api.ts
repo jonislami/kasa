@@ -33,6 +33,9 @@ export interface AccMe {
   mfa_required?: boolean
   /** 0024: companies this account can open in the client portal. */
   portal_clients?: number
+  /** 0065: the member's permissions; null/absent = everything (admin, permissions never set, older database). */
+  perms?: string[] | null
+  departments?: string[] | null
 }
 
 export async function fetchMe(): Promise<AccMe> {
@@ -888,6 +891,9 @@ export interface LedgerRow {
   transfer_group?: string | null
   loan_id?: string | null
   partner?: string | null
+  /** 0065: the responsible worker of a cash movement and who registered it. */
+  person?: string | null
+  by?: string | null
 }
 
 export async function fetchLedger(accountId: string, from: string, to: string): Promise<{ opening: number; closing: number; rows: LedgerRow[] }> {
@@ -907,6 +913,8 @@ export async function saveTransaction(t: {
   reference?: string
   partner_id?: string | null
   loan_id?: string | null
+  /** 0065: the responsible worker (inkasanti / who takes the money); sent for cash movements. */
+  person?: string
 }): Promise<void> {
   const { error } = await supabase.rpc('acc_save_transaction', { p: t })
   if (error) fail(error)
