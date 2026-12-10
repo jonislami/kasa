@@ -552,7 +552,7 @@ revoke all on public.acc_perm_rpc from anon, authenticated;
 
 insert into public.acc_perm_rpc (fn, check_sql) values
   ('acc_documents_list',        'public._acc_require_doc_read(p_kind)'),
-  ('acc_document_detail',       'public._acc_require_doc_read((select d.kind from public.acc_documents d where d.id = p_id))'),
+  ('acc_document_detail',       'public._acc_require_doc_read((select x_doc.kind from public.acc_documents x_doc where x_doc.id = p_id))'),
   ('acc_general_ledger',        'public._acc_require_any(array[''ledger.view'', ''reports.view''])'),
   ('acc_trial_balance',         'public._acc_require_any(array[''ledger.view'', ''reports.view''])'),
   ('acc_journal',               'public._acc_require_any(array[''ledger.view''])'),
