@@ -104,6 +104,8 @@ ATK kërkon që SEF të instalohet në pajisje, ta mbajë çelësin privat të s
   dhe te konfirmimi i skanimit (aktive vetë për mallra) → pas ruajtjes hapet `InvoiceStockDialog`: çdo rresht lidhet me artikull ekzistues
   ose krijon të ri, "Cakto çmimin" për artikujt e rinj pa çmim shitjeje. Shërbimet (`isServiceLine`: kategoria ATK, njësia e kohës, fjalët)
   mbeten jashtë; rreshti hyn një herë (`acc_stock_post_doc` kyç faturën + indeksi unik `doc_line_id`; skanimi/arka një herë për faturë).
+  "Copë në pako" (0069, `piecesPerPack`): rreshti i blerë me pako/kuti hyn me copë (sasia × copët, kosto ÷ copët, artikulli i ri me njësinë copë);
+  plotësohet vetë nga emri ("1/24", "12/1", "6x1.5L"); faturat me rreshta kërkojnë 0069 (`unit_cost` te `acc_stock_post_doc`, `doc.unit_cost_ok`).
 - **Kontabiliteti i zyrës (0062) u hoq nga programi** me kërkesë të përdoruesit (faqja `/kontabiliteti` ridrejtohet te `/`;
   pa kontrata, punë të kryera, faturim të klientëve, shpenzime, libra të zyrës). Tabelat/funksionet e 0062 mbeten në databazë.
 - **Kontabilisti – puna e përditshme (0063, `daily.ts`):** fatura e blerjes (edhe e skanuar) → stok: te kompania e lidhur
