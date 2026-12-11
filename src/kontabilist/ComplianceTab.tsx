@@ -33,9 +33,9 @@ interface Section {
  * the sales / purchase books, the VAT return against the books, the payroll (WM/CM) and the tax regime.
  * Each finding opens the page where it is fixed.
  */
-export function ComplianceTab({ client, onGo }: { client: Client; onGo: (tab: string) => void }) {
+export function ComplianceTab({ client, onGo, initialMonth }: { client: Client; onGo: (tab: string) => void; initialMonth?: string }) {
   const today = kosovoDateISO()
-  const [month, setMonth] = useState(() => addMonths(monthStart(), -1))
+  const [month, setMonth] = useState(() => initialMonth ?? addMonths(monthStart(), -1))
   const to = lastDay(month)
   const year = Number(month.slice(0, 4))
 

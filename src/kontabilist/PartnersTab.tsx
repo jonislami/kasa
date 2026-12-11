@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Pencil, Plus, Printer, Search, Users } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, Table, Tabs, Td, Th } from '@/components/ui'
 import { formatEUR } from '@/lib/money'
+import { PAY_TONE_CLASS, payState } from './today'
 import { formatDay } from '@/features/accounting/api'
 import { downloadSheets as downloadWorkbook } from './xls'
 import { fetchPartnerBalances } from './daily'
@@ -384,6 +385,7 @@ export function StatementDialog({ clientId, partner, clientName, from, to, onClo
           <th className="text-right font-medium">Totali</th>
           <th className="text-right font-medium">Paguar</th>
           <th className="text-right font-medium">Mbetet</th>
+          <th className="pl-3 font-medium">Statusi</th>
         </tr>
       </thead>
       <tbody>
@@ -398,7 +400,13 @@ export function StatementDialog({ clientId, partner, clientName, from, to, onClo
             </td>
             <td className="text-right tabular-nums text-muted">{formatEUR(x.total)}</td>
             <td className="text-right tabular-nums">{x.paid ? formatEUR(x.paid) : '—'}</td>
-            <td className="text-right font-medium tabular-nums">{formatEUR(x.open)}</td>
+            <td className={`text-right font-medium tabular-nums ${x.days > 0 ? 'text-warn-700' : ''}`}>{formatEUR(x.open)}</td>
+            <td className="pl-3">
+              {(() => {
+                const st = payState({ ...x, due_date: x.due_date }, kosovoDateISO())
+                return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${PAY_TONE_CLASS[st.tone]}`}>{st.late ? `${st.label.startsWith('Pjes') ? 'Pjesërisht · ' : ''}Me vonesë` : st.label.startsWith('Pjes') ? 'Pjesërisht e paguar' : st.label}</span>
+              })()}
+            </td>
           </tr>
         ))}
       </tbody>

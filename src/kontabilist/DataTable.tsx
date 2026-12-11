@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Columns3, Download, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, Download, FileSpreadsheet, Search, Upload, X } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { formatEUR } from '@/lib/money'
 import { downloadReport } from './reportApi'
@@ -57,6 +57,7 @@ export function DataTable<T>({
   error,
   exportName,
   title,
+  excel,
   maxHeight = 'calc(100dvh - 210px)',
   limit = 500,
 }: {
@@ -77,6 +78,8 @@ export function DataTable<T>({
   loading?: boolean
   error?: string | null
   exportName?: string
+  /** One "Excel" menu instead of the plain button: import, the filtered list, the whole period (all rows before the filters). */
+  excel?: { onImport?: () => void; allRows?: T[] }
   /** Title of the exported report (e.g. "Faturat e shitjes"). */
   title?: string
   maxHeight?: string
@@ -86,6 +89,7 @@ export function DataTable<T>({
   const [q, setQ] = useState('')
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [colsOpen, setColsOpen] = useState(false)
+  const [excelOpen, setExcelOpen] = useState(false)
   const [cursor, setCursor] = useState(-1)
   const [shown, setShown] = useState(limit)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -264,9 +268,32 @@ export function DataTable<T>({
               </div>
             )}
           </div>
-          <ToolButton onClick={() => void exportRows(list)} title="Shkarko në Excel atë që shihet" disabled={!list.length}>
-            <Download className="h-3.5 w-3.5" /> Excel
-          </ToolButton>
+          {excel ? (
+            <div className="relative">
+              <ToolButton onClick={() => setExcelOpen((v) => !v)} aria-expanded={excelOpen}>
+                <FileSpreadsheet className="h-3.5 w-3.5" /> Excel <ChevronDown className="h-3.5 w-3.5 text-muted" />
+              </ToolButton>
+              {excelOpen && (
+                <div className="absolute right-0 top-9 z-30 w-[240px] border border-line bg-white py-1 shadow-pop" onMouseLeave={() => setExcelOpen(false)}>
+                  {excel.onImport && (
+                    <MenuItem icon={Upload} onClick={() => (setExcelOpen(false), excel.onImport!())}>
+                      Importo nga Excel
+                    </MenuItem>
+                  )}
+                  <MenuItem icon={Download} disabled={!list.length} onClick={() => (setExcelOpen(false), void exportRows(list))}>
+                    Eksporto listën e filtruar ({list.length})
+                  </MenuItem>
+                  <MenuItem icon={Download} disabled={!(excel.allRows ?? rows).length} onClick={() => (setExcelOpen(false), void exportRows(excel.allRows ?? rows))}>
+                    Eksporto gjithë periudhën ({(excel.allRows ?? rows).length})
+                  </MenuItem>
+                </div>
+              )}
+            </div>
+          ) : (
+            <ToolButton onClick={() => void exportRows(list)} title="Shkarko në Excel atë që shihet" disabled={!list.length}>
+              <Download className="h-3.5 w-3.5" /> Excel
+            </ToolButton>
+          )}
           {actions}
         </div>
       </div>
@@ -409,6 +436,14 @@ export function DataTable<T>({
         )}
       </div>
     </div>
+  )
+}
+
+function MenuItem({ icon: Icon, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: typeof Download }) {
+  return (
+    <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-bg disabled:text-muted" {...rest}>
+      <Icon className="h-3.5 w-3.5 text-muted" /> {children}
+    </button>
   )
 }
 

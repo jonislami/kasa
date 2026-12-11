@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Keyboard, KeyRound, LogOut, Menu, Search, X } from 'lucide-react'
+import { CalendarRange, ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Keyboard, KeyRound, LogOut, Menu, Search, Star, X } from 'lucide-react'
 import { useAuth } from '@/app/AuthProvider'
 import { LogoMark } from '@/components/Logo'
 import { cn } from '@/lib/cn'
@@ -15,6 +15,7 @@ import { fetchOfficeProfile } from './work'
 import { setReportClient, setReportOffice } from './reportApi'
 
 const RAIL_KEY = 'acc.nav.rail'
+const FAVS_MAX = 5
 const CLOSED_KEY = 'acc.nav.closed'
 const load = <T,>(key: string, fallback: T): T => {
   try {
@@ -43,6 +44,7 @@ export function Frame({
   active,
   title,
   toolbar,
+  period,
   onPassword,
   children,
 }: {
@@ -54,13 +56,24 @@ export function Frame({
   /** Page title; company pages take it from the menu. */
   title?: ReactNode
   toolbar?: ReactNode
+  /** The company's active period (label), always shown in the header of a company page. */
+  period?: string
   onPassword?: () => void
   children: ReactNode
 }) {
   const navigate = useNavigate()
   const perms = useContext(PermsContext)
   const location = useLocation()
-  const { signOut } = useAuth()
+  const { signOut, session } = useAuth()
+  // "Të preferuarat": up to 5 pages of the company menu each member pins (kept per user in this browser)
+  const favKey = `acc.nav.favs.${session?.user.id ?? 'anon'}`
+  const [favs, setFavs] = useState<string[]>(() => load(favKey, []))
+  useEffect(() => setFavs(load(favKey, [])), [favKey])
+  const toggleFav = (key: string) => {
+    const next = favs.includes(key) ? favs.filter((k) => k !== key) : favs.length >= FAVS_MAX ? favs : [...favs, key]
+    setFavs(next)
+    save(favKey, next)
+  }
   const [rail, setRail] = useState(() => load(RAIL_KEY, false))
   const [closed, setClosed] = useState<Record<string, boolean>>(() => load(CLOSED_KEY, {}))
   const [drawer, setDrawer] = useState(false)
@@ -108,6 +121,39 @@ export function Frame({
 
   const link = (key: string) => (key === 'paneli' ? `/klient/${id}` : `/klient/${id}/${key}`)
   const narrow = rail && !drawer
+  // only the pinned pages the member may open for this company
+  const favItems = favs.map((k) => groups.flatMap((g) => g.items).find((i) => i.key === k)).filter((i): i is NonNullable<typeof i> => Boolean(i))
+
+  const renderItem = (i: (typeof groups)[number]['items'][number], title: string) => {
+    const pinned = favs.includes(i.key)
+    return (
+      <div key={i.key} className="group relative">
+        <NavLink
+          to={link(i.key)}
+          end
+          title={narrow ? title : undefined}
+          className={() =>
+            cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px] font-normal', !narrow && 'pl-4 pr-7', active === i.key ? 'bg-[#E8EFFC] font-semibold text-[#101828]' : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#101828]', narrow && 'justify-center px-0')
+          }
+        >
+          <i.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          {!narrow && <span className="truncate">{i.label}</span>}
+        </NavLink>
+        {!narrow && (
+          <button
+            type="button"
+            onClick={() => toggleFav(i.key)}
+            disabled={!pinned && favs.length >= FAVS_MAX}
+            aria-label={pinned ? `Hiqe nga të preferuarat: ${i.label}` : `Shto te të preferuarat: ${i.label}`}
+            title={pinned ? 'Hiqe nga të preferuarat' : favs.length >= FAVS_MAX ? `Deri në ${FAVS_MAX} faqe të preferuara` : 'Shto te të preferuarat'}
+            className={cn('absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-ctl hover:bg-white disabled:opacity-30', pinned ? 'text-[#F59E0B]' : 'text-[#98A2B3] opacity-0 focus:opacity-100 group-hover:opacity-100')}
+          >
+            <Star className={cn('h-3.5 w-3.5', pinned && 'fill-current')} />
+          </button>
+        )}
+      </div>
+    )
+  }
 
   const nav = (
     <nav className="flex h-full flex-col bg-white" aria-label="Menyja">
@@ -143,6 +189,16 @@ export function Frame({
                 <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted" />
               </button>
             )}
+            {favItems.length > 0 && (
+              <div className={narrow ? 'mt-1.5' : 'mt-2'}>
+                {!narrow && (
+                  <div className="flex h-7 items-center gap-1.5 px-2 text-[13px] font-bold text-[#101828]">
+                    <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" /> Të preferuarat
+                  </div>
+                )}
+                {favItems.map((i) => renderItem(i, `Të preferuarat · ${i.label}`))}
+              </div>
+            )}
             {groups.map((g) => {
               const open = narrow || !closed[g.group] || g.items.some((i) => i.key === active)
               return (
@@ -157,21 +213,7 @@ export function Frame({
                       <ChevronDown className={cn('h-3.5 w-3.5 text-[#667085]', !open && '-rotate-90')} />
                     </button>
                   )}
-                  {open &&
-                    g.items.map((i) => (
-                      <NavLink
-                        key={i.key}
-                        to={link(i.key)}
-                        end
-                        title={narrow ? `${g.group} · ${i.label}` : undefined}
-                        className={() =>
-                          cn('flex h-8 items-center gap-2.5 rounded-ctl px-2 text-[13px] font-normal', !narrow && 'pl-4', active === i.key ? 'bg-[#E8EFFC] text-[#101828]' : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#101828]', narrow && 'justify-center px-0')
-                        }
-                      >
-                        <i.icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                        {!narrow && <span className="truncate">{i.label}</span>}
-                      </NavLink>
-                    ))}
+                  {open && g.items.map((i) => renderItem(i, `${g.group} · ${i.label}`))}
                 </div>
               )
             })}
@@ -251,12 +293,18 @@ export function Frame({
             <div className="flex min-h-[52px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-white px-3 py-2 md:px-5">
               <div className="min-w-0 flex-1">
                 {client && (
-                  <div className="truncate text-[12px] text-muted">
-                    {client.name}
-                    {here && ` › ${here.group}`}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
+                    <span className="break-words font-semibold text-ink">{client.name}</span>
+                    {client.nui && <span className="tabular-nums">NUI {client.nui}</span>}
+                    {here && <span>› {here.group}</span>}
+                    {period && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E8EFFC] px-2 py-0.5 font-semibold text-[#1E3A8A]" title="Periudha aktive – mbetet e njëjtë kur kalon nga faturat te stoku ose te librat">
+                        <CalendarRange className="h-3 w-3" /> {period}
+                      </span>
+                    )}
                   </div>
                 )}
-                <h1 className="truncate text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink md:text-[16px]">{title ?? here?.item.label ?? client?.name ?? ''}</h1>
+                <h1 className="truncate text-[19px] font-bold leading-tight tracking-[-0.015em] text-ink">{title ?? here?.item.label ?? client?.name ?? ''}</h1>
               </div>
               {toolbar && <div className="flex flex-wrap items-center gap-2">{toolbar}</div>}
             </div>

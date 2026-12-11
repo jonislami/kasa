@@ -49,7 +49,7 @@ const STATUS: Record<StockStatus, { label: string; tone: 'success' | 'amber' | '
 }
 
 /** Inventari: for clients that keep stock without the KontoSef till. */
-export function InventoryTab({ client, kasaLinked }: { client: Client; kasaLinked: boolean }) {
+export function InventoryTab({ client, kasaLinked, range }: { client: Client; kasaLinked: boolean; range?: { from: string; to: string } }) {
   const [view, setView] = useState<View>('artikujt')
   return (
     <div className="flex flex-col gap-4 md:gap-5">
@@ -74,7 +74,7 @@ export function InventoryTab({ client, kasaLinked }: { client: Client; kasaLinke
         ))}
       </div>
       {view === 'artikujt' && <ItemsView client={client} />}
-      {view === 'levizjet' && <MovesView client={client} />}
+      {view === 'levizjet' && <MovesView client={client} range={range} />}
       {view === 'faturat' && <DocsView client={client} />}
       {view === 'transferet' && <TransferView client={client} />}
       {view === 'inventarizimi' && <StocktakeView client={client} />}
@@ -498,12 +498,13 @@ function WarehousesDialog({ clientId, open, onClose }: { clientId: string; open:
 // ---------------------------------------------------------------------------
 // Movements
 // ---------------------------------------------------------------------------
-function MovesView({ client }: { client: Client }) {
+function MovesView({ client, range }: { client: Client; range?: { from: string; to: string } }) {
   const qc = useQueryClient()
   const items = useItems(client.id)
   const [item, setItem] = useState('')
-  const [from, setFrom] = useState(() => addMonths(monthStart(), -2))
-  const [to, setTo] = useState(() => kosovoDateISO())
+  // the company's active period (the same one as the invoices and the books)
+  const [from, setFrom] = useState(() => range?.from ?? addMonths(monthStart(), -2))
+  const [to, setTo] = useState(() => range?.to ?? kosovoDateISO())
   const moves = useQuery({ queryKey: ['client', client.id, 'moves', item, from, to], queryFn: () => fetchMoves(client.id, item || null, from, to) })
   const del = useMutation({ mutationFn: deleteMove, onSuccess: () => void qc.invalidateQueries({ queryKey: ['client', client.id] }) })
   const list = moves.data ?? []

@@ -10,8 +10,7 @@ import { checkBooks } from './atkBooks'
 import { fetchBookDocs } from './atkBooksApi'
 import { DueText, Panel, PanelRow } from './ClientsPage'
 import { Segments, ToolButton } from './DataTable'
-import { fetchCalendar, FILING_LABELS } from './vat'
-import { fetchRequests, fetchTasks } from './work'
+import { TodayWork } from './TodayWork'
 
 const MONTHS = ['Janar', 'Shkurt', 'Mars', 'Prill', 'Maj', 'Qershor', 'Korrik', 'Gusht', 'Shtator', 'Tetor', 'Nëntor', 'Dhjetor']
 const addDays = (iso: string, d: number) => {
@@ -37,17 +36,13 @@ interface Todo {
  */
 export function DashboardTab({ client, onGo }: { client: Client; onGo: (tab: string) => void }) {
   const today = kosovoDateISO()
-  const [year, setYear] = useState(() => Number(today.slice(0, 4)))
   const [recentKind, setRecentKind] = useState<'sale' | 'purchase'>('sale')
   const last = addMonths(monthStart(), -1)
-  const dash = useQuery({ queryKey: ['client', client.id, 'dashboard', year], queryFn: () => fetchDashboard(client.id, year) })
+  const dash = useQuery({ queryKey: ['client', client.id, 'dashboard', Number(today.slice(0, 4))], queryFn: () => fetchDashboard(client.id, Number(today.slice(0, 4))) })
   const payable = useQuery({ queryKey: ['client', client.id, 'debts', 'payable', today], queryFn: () => fetchDebts(client.id, 'payable', today) })
   const receivable = useQuery({ queryKey: ['client', client.id, 'debts', 'receivable', today], queryFn: () => fetchDebts(client.id, 'receivable', today) })
   const recent = useQuery({ queryKey: ['client', client.id, 'recent', recentKind], queryFn: () => fetchDocs(client.id, recentKind, addDays(today, -365), addDays(today, 31)) })
   const books = useQuery({ queryKey: ['client', client.id, 'atk-books', last, lastDay(last)], queryFn: () => fetchBookDocs(client.id, last, lastDay(last)) })
-  const cal = useQuery({ queryKey: ['calendar', 'client', client.id, today], queryFn: async () => (await fetchCalendar(addDays(today, -60), addDays(today, 45))).filter((d) => d.client_id === client.id) })
-  const tasks = useQuery({ queryKey: ['acc-tasks', 'all', client.id, false], queryFn: () => fetchTasks('all', client.id), retry: false })
-  const requests = useQuery({ queryKey: ['acc-requests', 'requested', client.id], queryFn: () => fetchRequests('requested', client.id), retry: false })
   const d = dash.data
 
   const todo = useMemo(() => {
@@ -83,11 +78,7 @@ export function DashboardTab({ client, onGo }: { client: Client; onGo: (tab: str
     return out
   }, [books.data, d, payable.data, receivable.data, client.vat_registered, last, today])
 
-  const deadlines = (cal.data ?? []).filter((x) => x.status === 'open' || x.status === 'draft')
   const money = d?.accounts.reduce((s, a) => s + a.balance, 0) ?? 0
-  const year0 = Number(today.slice(0, 4))
-  const months = d?.months ?? []
-  const tot = months.reduce((t, m) => ({ s: t.s + m.sales, p: t.p + m.purchases, e: t.e + m.expenses }), { s: 0, p: 0, e: 0 })
 
   return (
     <div className="flex flex-col gap-3 md:gap-4">
@@ -107,12 +98,14 @@ export function DashboardTab({ client, onGo }: { client: Client; onGo: (tab: str
         <ToolButton onClick={() => onGo('skanimi')}>Skano fatura</ToolButton>
       </div>
 
-      <div className="grid items-start gap-3 md:gap-4 lg:grid-cols-3">
-        <Panel title="Për t'u bërë" meta={dash.isLoading ? undefined : todo.length ? `${todo.length}` : undefined}>
+      <TodayWork clientId={client.id} />
+
+      <div className="grid items-start gap-3 md:gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Panel title="Për t'u bërë në libra" meta={dash.isLoading ? undefined : todo.length ? `${todo.length}` : undefined}>
           {dash.isLoading ? (
             <Muted>Duke ngarkuar…</Muted>
           ) : !todo.length ? (
-            <Muted>Asgjë urgjente.</Muted>
+            <Muted>Asgjë urgjente në libra.</Muted>
           ) : (
             <ul>
               {todo.map((t) => (
@@ -128,117 +121,6 @@ export function DashboardTab({ client, onGo }: { client: Client; onGo: (tab: str
             </ul>
           )}
         </Panel>
-
-        <Panel title="Afatet tatimore" meta={cal.data ? `${deadlines.length} të hapura` : undefined} more={{ label: 'Të gjitha tatimet dhe afatet', onClick: () => onGo('tatimet') }}>
-          {!cal.data ? (
-            <Muted>Duke ngarkuar…</Muted>
-          ) : !deadlines.length ? (
-            <Muted>Asnjë afat i hapur në 45 ditët e ardhshme.</Muted>
-          ) : (
-            <ul>
-              {deadlines.slice(0, 6).map((x) => (
-                <PanelRow key={x.kind + x.period} onClick={() => onGo(x.kind === 'vat' ? 'tvsh' : x.kind === 'payroll' ? 'pagat' : 'tatimet')}>
-                  <span className="min-w-0 flex-1 truncate">
-                    {FILING_LABELS[x.kind]} <span className="text-muted">· {x.kind === 'income_annual' ? x.period.slice(0, 4) : monthName(x.period)}</span>
-                  </span>
-                  {x.amount != null && <span className="text-[12px] tabular-nums text-muted">{formatEUR(x.amount)}</span>}
-                  <DueText today={today} due={x.due} />
-                </PanelRow>
-              ))}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel title="Detyrat dhe dokumentet në pritje" meta={tasks.data && requests.data ? `${tasks.data.length + requests.data.length}` : undefined} more={{ label: 'Hap detyrat dhe kërkesat', onClick: () => onGo('zyra') }}>
-          {tasks.isLoading || requests.isLoading ? (
-            <Muted>Duke ngarkuar…</Muted>
-          ) : !(tasks.data?.length || requests.data?.length) ? (
-            <Muted>Asnjë detyrë apo dokument në pritje.</Muted>
-          ) : (
-            <ul>
-              {(tasks.data ?? []).slice(0, 4).map((t) => (
-                <PanelRow key={t.id} onClick={() => onGo('zyra')}>
-                  <span className="min-w-0 flex-1 truncate">
-                    {t.title}
-                    {t.assigned_name && <span className="text-muted"> · {t.assigned_name}</span>}
-                  </span>
-                  {t.due_date && <DueText today={today} due={t.due_date} />}
-                </PanelRow>
-              ))}
-              {(requests.data ?? []).slice(0, 3).map((r) => (
-                <PanelRow key={r.id} onClick={() => onGo('zyra')}>
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="text-muted">Kërkuar: </span>
-                    {r.title}
-                  </span>
-                  {r.due_date && <DueText today={today} due={r.due_date} />}
-                </PanelRow>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      </div>
-
-      <div className="grid items-start gap-3 md:gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* the year by month */}
-        <section className="border border-line bg-white">
-          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-            <h2 className="flex-1 text-[13px] font-semibold">Rezultati sipas muajve (pa TVSH)</h2>
-            <Segments
-              value={String(year)}
-              onChange={(v) => setYear(Number(v))}
-              options={[year0 - 2, year0 - 1, year0].map((y) => ({ value: String(y), label: String(y) }))}
-            />
-          </div>
-          {dash.error ? (
-            <p className="px-3 py-3 text-[13px] text-warn-700">{(dash.error as Error).message}</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-[13px]">
-                <thead>
-                  <tr className="text-[11px] uppercase tracking-[0.04em] text-muted">
-                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-left font-semibold">Muaji</th>
-                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Shitjet</th>
-                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Blerjet</th>
-                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Shpenzimet</th>
-                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Rezultati</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {months.map((m, i) => {
-                    const res = m.sales - m.purchases - m.expenses
-                    const future = m.month > today
-                    return (
-                      <tr key={m.month} className={cn(future && 'text-muted', m.month.slice(0, 7) === today.slice(0, 7) && 'bg-brand-50')}>
-                        <td className="border-b border-line px-3 py-1">{MONTHS[i]}</td>
-                        <td className="border-b border-line px-3 py-1 text-right tabular-nums">{m.sales ? formatEUR(m.sales) : '—'}</td>
-                        <td className="border-b border-line px-3 py-1 text-right tabular-nums">{m.purchases ? formatEUR(m.purchases) : '—'}</td>
-                        <td className="border-b border-line px-3 py-1 text-right tabular-nums">{m.expenses ? formatEUR(m.expenses) : '—'}</td>
-                        <td className={cn('border-b border-line px-3 py-1 text-right tabular-nums', res < 0 && 'text-warn-700')}>{m.sales || m.purchases || m.expenses ? formatEUR(res) : '—'}</td>
-                      </tr>
-                    )
-                  })}
-                  {months.length > 0 && (
-                    <tr className="bg-[#F5F6F8] font-semibold">
-                      <td className="px-3 py-1.5">Viti {year}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums">{formatEUR(tot.s)}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums">{formatEUR(tot.p)}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums">{formatEUR(tot.e)}</td>
-                      <td className={cn('px-3 py-1.5 text-right tabular-nums', tot.s - tot.p - tot.e < 0 && 'text-warn-700')}>{formatEUR(tot.s - tot.p - tot.e)}</td>
-                    </tr>
-                  )}
-                  {dash.isLoading && (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-6 text-center text-muted">
-                        Duke ngarkuar…
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
 
         {/* financial position */}
         <section className="flex flex-col border border-line bg-white">
@@ -331,5 +213,75 @@ function Line({ label, value, sub, onClick, bold }: { label: string; value: numb
       </td>
       <td className={cn('border-b border-line px-3 py-1.5 text-right tabular-nums', value < 0 && 'text-warn-700')}>{formatEUR(value)}</td>
     </tr>
+  )
+}
+
+/** The year by month (sales, purchases, expenses, result without VAT): on "Pasqyra e periudhës". */
+export function YearByMonth({ client }: { client: Client }) {
+  const today = kosovoDateISO()
+  const year0 = Number(today.slice(0, 4))
+  const [year, setYear] = useState(year0)
+  const dash = useQuery({ queryKey: ['client', client.id, 'dashboard', year], queryFn: () => fetchDashboard(client.id, year) })
+  const months = dash.data?.months ?? []
+  const tot = months.reduce((t, m) => ({ s: t.s + m.sales, p: t.p + m.purchases, e: t.e + m.expenses }), { s: 0, p: 0, e: 0 })
+  return (
+        <section className="border border-line bg-white">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+            <h2 className="flex-1 text-[13px] font-semibold">Rezultati sipas muajve (pa TVSH)</h2>
+            <Segments
+              value={String(year)}
+              onChange={(v) => setYear(Number(v))}
+              options={[year0 - 2, year0 - 1, year0].map((y) => ({ value: String(y), label: String(y) }))}
+            />
+          </div>
+          {dash.error ? (
+            <p className="px-3 py-3 text-[13px] text-warn-700">{(dash.error as Error).message}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-[0.04em] text-muted">
+                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-left font-semibold">Muaji</th>
+                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Shitjet</th>
+                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Blerjet</th>
+                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Shpenzimet</th>
+                    <th className="border-b border-line bg-[#F5F6F8] px-3 py-1.5 text-right font-semibold">Rezultati</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {months.map((m, i) => {
+                    const res = m.sales - m.purchases - m.expenses
+                    const future = m.month > today
+                    return (
+                      <tr key={m.month} className={cn(future && 'text-muted', m.month.slice(0, 7) === today.slice(0, 7) && 'bg-brand-50')}>
+                        <td className="border-b border-line px-3 py-1">{MONTHS[i]}</td>
+                        <td className="border-b border-line px-3 py-1 text-right tabular-nums">{m.sales ? formatEUR(m.sales) : '—'}</td>
+                        <td className="border-b border-line px-3 py-1 text-right tabular-nums">{m.purchases ? formatEUR(m.purchases) : '—'}</td>
+                        <td className="border-b border-line px-3 py-1 text-right tabular-nums">{m.expenses ? formatEUR(m.expenses) : '—'}</td>
+                        <td className={cn('border-b border-line px-3 py-1 text-right tabular-nums', res < 0 && 'text-warn-700')}>{m.sales || m.purchases || m.expenses ? formatEUR(res) : '—'}</td>
+                      </tr>
+                    )
+                  })}
+                  {months.length > 0 && (
+                    <tr className="bg-[#F5F6F8] font-semibold">
+                      <td className="px-3 py-1.5">Viti {year}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{formatEUR(tot.s)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{formatEUR(tot.p)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{formatEUR(tot.e)}</td>
+                      <td className={cn('px-3 py-1.5 text-right tabular-nums', tot.s - tot.p - tot.e < 0 && 'text-warn-700')}>{formatEUR(tot.s - tot.p - tot.e)}</td>
+                    </tr>
+                  )}
+                  {dash.isLoading && (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-6 text-center text-muted">
+                        Duke ngarkuar…
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
   )
 }

@@ -90,6 +90,20 @@ ATK kërkon që SEF të instalohet në pajisje, ta mbajë çelësin privat të s
   (`_acc_perm_guard` në tabelat e librave), leximin (RLS + kontroll në RPC-të e leximit nga `acc_perm_rpc`) – **kur rikrijohet një RPC e
   listuar te `acc_perm_rpc`, thirr `select public._acc_apply_rpc_perms();` në fund të migrimit**. Menyja dhe butonat: `menuShows`/`useCan`.
   Arka: çdo lëvizje kesh ka arsyen dhe punëtorin përgjegjës (`acc_transactions.person`); historiku (`acc_activity`) ruan kush/kur.
+- **Kontabilisti – "Puna e sotme" (0067, `TodayWork.tsx`, `today.ts`):** në krye të faqes së parë (të gjitha kompanitë) dhe të
+  Panelit të kompanisë: 4 tregues (Për arkëtim, Për pagesë, Afate këtë javë, Dokumente për kontroll) + lista kompania/detyra/përgjegjësi
+  (`acc_member_clients`)/afati/veprimi, filtra sipas kompanisë dhe punëtorit. `acc_today_work` (arkëtime/pagesa, blerje pa NUI ose pa numër);
+  afatet, detyrat, kërkesat nga RPC-të ekzistuese. "Plotëso NUI" → `blerjet?fix=nui&doc=…&back=1` hap redaktorin dhe kthehet pas ruajtjes.
+  Statusi i pagesës kudo me `payState` (neutral para afatit, e kuqe "Me vonesë", e gjelbër e paguar). Tabela vjetore është te "Pasqyra e periudhës".
+  "Të preferuarat" (deri 5 faqe) ruhen për përdorues në shfletues (`acc.nav.favs.<uid>`).
+- **Kontabilisti – "Kontrata dhe faturimi" (`ContractBilling.tsx`, `officeBilling.ts`, faqja "Kontrata, detyrat, kërkesat" e kompanisë,
+  vetëm admini i zyrës):** zyra i faturon kompanisë klient – tarifa mujore, shërbimet në tarifë/veçmas, punët shtesë të miratuara, faturimi
+  i ardhshëm, fatura e fundit, borxhi; "Lësho faturën" = `acc_office_billing_issue(muaji, [klienti])` (i njëjti faturim si për të gjitha):
+  tarifa + puna si rreshta të veçantë; muaji (indeksi unik klient+periudhë) dhe puna (`invoice_id`) faturohen vetëm një herë. Përdor RPC-të e 0062.
+- **Kontabilisti – blerja + hyrja në depo në një hap (0068):** "Regjistro edhe hyrjen në depo" te redaktori i blerjes (me artikuj)
+  dhe te konfirmimi i skanimit (aktive vetë për mallra) → pas ruajtjes hapet `InvoiceStockDialog`: çdo rresht lidhet me artikull ekzistues
+  ose krijon të ri, "Cakto çmimin" për artikujt e rinj pa çmim shitjeje. Shërbimet (`isServiceLine`: kategoria ATK, njësia e kohës, fjalët)
+  mbeten jashtë; rreshti hyn një herë (`acc_stock_post_doc` kyç faturën + indeksi unik `doc_line_id`; skanimi/arka një herë për faturë).
 - **Kontabiliteti i zyrës (0062) u hoq nga programi** me kërkesë të përdoruesit (faqja `/kontabiliteti` ridrejtohet te `/`;
   pa kontrata, punë të kryera, faturim të klientëve, shpenzime, libra të zyrës). Tabelat/funksionet e 0062 mbeten në databazë.
 - **Kontabilisti – puna e përditshme (0063, `daily.ts`):** fatura e blerjes (edhe e skanuar) → stok: te kompania e lidhur

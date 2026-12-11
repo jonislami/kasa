@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Plus, Trash2, UserPlus } from 'lucide-react'
+import { AlertTriangle, PackagePlus, Plus, Trash2, UserPlus } from 'lucide-react'
 import { Button, Dialog, Input, Select, Tabs, DecimalInput, formatDayDate } from '@/components/ui'
 import { kosovoDateISO } from '@/lib/clock'
 import { formatEUR } from '@/lib/money'
@@ -26,6 +26,8 @@ import { ItemPicker, netPrice, useCatalog } from './ItemPicker'
 import { formatIban } from './banks'
 import { VAT_FLAG_LABELS, type VatFlag } from './vat'
 import { useHotkey } from './shortcuts'
+import { useCan } from './perms'
+import { isServiceLine } from './InvoiceStockDialog'
 import { EXEMPT_ARTICLES, joinLegalRef, NON_VAT_NOTE, parseLegalRef, vatInvoiceProblems } from './invoiceVat'
 
 const VAT_OPTIONS: { value: VatCode; label: string }[] = [
@@ -93,21 +95,29 @@ export function InvoiceEditor({
   value,
   onClose,
   onSaved,
+  focus,
 }: {
   clientId: string
+  /** Opened from "Puna e sotme" to fill what is missing: the supplier's NUI or the invoice number. */
+  focus?: 'nui' | 'no' | null
   /** The company is registered for VAT: its sales invoices are VAT invoices; otherwise "Faturë shitjeje pa TVSH". */
   companyVat?: boolean
   value: InvoiceInput | null
   onClose: () => void
-  onSaved: (id: string, docNo: string) => void
+  /** stock: "Regjistro edhe hyrjen në depo" was ticked – the caller opens the stock entry of the saved invoice */
+  onSaved: (id: string, docNo: string, opts?: { stock: boolean }) => void
 }) {
   const qc = useQueryClient()
   const [f, setF] = useState<InvoiceInput>(() => value ?? newInvoice('sale'))
   const [mode, setMode] = useState<'lines' | 'amounts'>('lines')
   const [partnerNew, setPartnerNew] = useState(false)
   const [dupe, setDupe] = useState<string | null>(null)
+  // purchase + stock in one step; null = not chosen yet (on by default for goods)
+  const [toStock, setToStock] = useState<boolean | null>(null)
+  const can = useCan()
   useEffect(() => {
     if (!value) return
+    setToStock(null)
     setF({ ...value, lines: value.lines.length || value.kind === 'purchase' ? value.lines : [emptyLine()] })
     setMode(value.lines.length || (value.kind !== 'purchase' && !value.id) ? 'lines' : 'amounts')
     setDupe(null)
@@ -144,6 +154,14 @@ export function InvoiceEditor({
 
   const problems = !purchase && !noVat ? vatInvoiceProblems({ ...amounts, kind, export: f.export, vat_flag: f.vat_flag, vat_legal_ref: f.vat_legal_ref }) : []
 
+  // goods lines of a purchase invoice: they can go into the warehouse together with the invoice
+  const goodsLines =
+    purchase && f.doc_type === 'invoice' && mode === 'lines'
+      ? f.lines.filter((l) => l.description.trim() && l.quantity > 0 && !isServiceLine(l)).length
+      : 0
+  const canStock = goodsLines > 0 && can('inventory.edit')
+  const stockOn = canStock && (toStock ?? (f.category === 'goods' || f.category === 'assets' ? !f.id : false))
+
   const save = useMutation({
     mutationFn: (force: boolean) => {
       const lines = mode === 'lines' ? f.lines.filter((l) => l.description.trim() || l.unit_price) : []
@@ -167,7 +185,8 @@ export function InvoiceEditor({
     onSuccess: (r) => {
       if (f.partner_id) rememberCategory(clientId, kind, f.partner_id, f.category)
       void qc.invalidateQueries({ queryKey: ['client', clientId] })
-      onSaved(r.id, r.doc_no)
+      void qc.invalidateQueries({ queryKey: ['acc-today'] })
+      onSaved(r.id, r.doc_no, { stock: stockOn })
     },
     onError: (e) => {
       if (e instanceof DuplicateInvoice) setDupe(e.message)
@@ -204,21 +223,35 @@ export function InvoiceEditor({
         width="md:max-w-[1040px]"
         footer={
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[15px]">
-              Totali <span className="text-[22px] font-semibold tracking-[-0.015em] tabular-nums">{formatEUR(f.doc_type === 'credit_note' ? -amounts.total : amounts.total)}</span>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <div className="text-[15px]">
+                Totali <span className="text-[22px] font-semibold tracking-[-0.015em] tabular-nums">{formatEUR(f.doc_type === 'credit_note' ? -amounts.total : amounts.total)}</span>
+              </div>
+              {canStock && (
+                <label className="flex min-h-[44px] items-center gap-2 text-[14px] font-medium" title="Pas ruajtjes hapet hyrja në depo: çdo rresht lidhet me një artikull ekzistues ose krijon një të ri; shërbimet mbeten jashtë">
+                  <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={stockOn} onChange={(e) => setToStock(e.target.checked)} />
+                  <PackagePlus className="h-4 w-4 text-brand-600" /> Regjistro edhe hyrjen në depo
+                  <span className="text-muted">({goodsLines} {goodsLines === 1 ? 'artikull' : 'artikuj'})</span>
+                </label>
+              )}
             </div>
             <div className="flex gap-2">
               <Button variant="secondary" onClick={onClose}>
                 Anulo
               </Button>
               <Button loading={save.isPending && !dupe} onClick={() => save.mutate(false)} title="Ruaj (Ctrl+Enter)">
-                Ruaj <kbd className="hidden text-[11px] font-normal opacity-70 md:inline">Ctrl ↵</kbd>
+                {stockOn ? 'Ruaj dhe vazhdo te depoja' : 'Ruaj'} <kbd className="hidden text-[11px] font-normal opacity-70 md:inline">Ctrl ↵</kbd>
               </Button>
             </div>
           </div>
         }
       >
         <div className="flex flex-col gap-4">
+          {focus && (
+            <p className="rounded-ctl bg-amber-100 px-3 py-2 text-[14px] text-amber-700">
+              {focus === 'nui' ? 'Faturës i mungon NUI i furnitorit (9 shifra). Plotësoje dhe ruaj – kontrolli përditësohet vetë.' : 'Faturës i mungon numri i faturës së furnitorit. Plotësoje dhe ruaj – kontrolli përditësohet vetë.'}
+            </p>
+          )}
           {/* --- header --- */}
           <div className="grid gap-3 md:grid-cols-4">
             {kind !== 'proforma' && !f.id && (
@@ -246,7 +279,7 @@ export function InvoiceEditor({
                 ))}
               </div>
             </div>
-            <Input label={purchase ? 'Nr. i faturës (furnitorit)' : 'Numri'} value={f.doc_no ?? ''} placeholder={purchase ? '' : 'automatik'} onChange={(e) => setF({ ...f, doc_no: e.target.value })} />
+            <Input label={purchase ? 'Nr. i faturës (furnitorit)' : 'Numri'} value={f.doc_no ?? ''} autoFocus={focus === 'no'} placeholder={purchase ? '' : 'automatik'} onChange={(e) => setF({ ...f, doc_no: e.target.value })} />
           </div>
 
           {!purchase && !noVat && (
@@ -311,18 +344,32 @@ export function InvoiceEditor({
                   label="NUI"
                   inputMode="numeric"
                   maxLength={9}
+                  autoFocus={focus === 'nui'}
                   value={f.partner_nui ?? ''}
                   onChange={(e) => setF({ ...f, partner_nui: e.target.value.replace(/\D/g, '') })}
                   error={f.partner_nui && f.partner_nui.length !== 9 ? `${f.partner_nui.length} nga 9 shifra – ATK e kërkon të plotë` : null}
                 />
               </>
             ) : (
-              <Select
-                label="Kategoria"
-                value={f.category}
-                onChange={(e) => setF({ ...f, category: e.target.value as DocCategory })}
-                options={(purchase ? PURCHASE_CATEGORIES : SALE_CATEGORIES).map((c) => ({ value: c.value, label: c.label }))}
-              />
+              <>
+                {(purchase || focus === 'nui') && !partnerOptions.find((p) => p.id === f.partner_id)?.nui && (
+                  <Input
+                    label="NUI (partneri nuk e ka)"
+                    inputMode="numeric"
+                    maxLength={9}
+                    autoFocus={focus === 'nui'}
+                    value={f.partner_nui ?? ''}
+                    onChange={(e) => setF({ ...f, partner_nui: e.target.value.replace(/\D/g, '') })}
+                    error={f.partner_nui && f.partner_nui.length !== 9 ? `${f.partner_nui.length} nga 9 shifra – ATK e kërkon të plotë` : null}
+                  />
+                )}
+                <Select
+                  label="Kategoria"
+                  value={f.category}
+                  onChange={(e) => setF({ ...f, category: e.target.value as DocCategory })}
+                  options={(purchase ? PURCHASE_CATEGORIES : SALE_CATEGORIES).map((c) => ({ value: c.value, label: c.label }))}
+                />
+              </>
             )}
             {!f.partner_id && (
               <div className="md:col-span-2">

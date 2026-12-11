@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Camera, CheckCircle2, ExternalLink, FileText, Loader2, RefreshCw, RotateCw, ScanLine, Sparkles, Trash2, Upload } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, PackagePlus, ExternalLink, FileText, Loader2, RefreshCw, RotateCw, ScanLine, Sparkles, Trash2, Upload } from 'lucide-react'
 import { Badge, Button, Card, Dialog, EmptyState, Input, Select, DecimalInput } from '@/components/ui'
 import { formatKosovoDateTime, kosovoDateISO } from '@/lib/clock'
 import { cn } from '@/lib/cn'
@@ -8,7 +8,8 @@ import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
 import { categoryName, categoryOptions } from '@/lib/atk/catalog'
 import { DuplicateInvoice, fetchPartners, openDocFile, PURCHASE_CATEGORIES, SALE_CATEGORIES, saveInvoice, savePartner, type Client, type DocCategory } from './api'
-import { InvoiceStockDialog, type StockLine } from './InvoiceStockDialog'
+import { InvoiceStockDialog, isServiceLine, type StockLine } from './InvoiceStockDialog'
+import { useCan } from './perms'
 import { confirmScan, deleteScan, fetchScans, markReview, readScan, SCAN_KINDS, SCAN_STATUS, setScanKind, uploadScan, type Scan, type ScanKind, type ScanStatus } from './scan'
 
 const n2 = (v: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
@@ -354,6 +355,9 @@ function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Clien
   const [url, setUrl] = useState<string | null>(null)
   const [rot, setRot] = useState(0)
   const [dupe, setDupe] = useState<string | null>(null)
+  // "Regjistro edhe hyrjen në depo": null = not chosen (on by default for goods)
+  const [toStock, setToStock] = useState<boolean | null>(null)
+  const can = useCan()
   const partners = useQuery({ queryKey: ['client', client.id, 'partners'], queryFn: () => fetchPartners(client.id), enabled: Boolean(scan) })
 
   useEffect(() => {
@@ -361,12 +365,16 @@ function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Clien
     setF(formOf(scan))
     setRot(0)
     setDupe(null)
+    setToStock(null)
     setUrl(null)
     void openDocFile(scan.path).then(setUrl).catch(() => setUrl(''))
     if (scan.status === 'read') void markReview(scan.id).catch(() => undefined)
   }, [scan])
 
   const sale = f?.kind === 'sale'
+  const goodsLines = scan?.extracted && f && !sale && f.doc_type === 'invoice' ? stockLinesOf(scan.extracted).filter((l) => !isServiceLine(l)).length : 0
+  const canStock = goodsLines > 0 && can('inventory.edit')
+  const stockOn = canStock && (toStock ?? (f?.category === 'goods' || f?.category === 'assets'))
   const changeKind = (k: ScanKind) => {
     if (!scan || !f) return
     setF({ ...f, kind: k, category: categoryFor(k, scan) })
@@ -415,7 +423,7 @@ function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Clien
         force,
       })
       await confirmScan(scan.id, r.id)
-      const lines = !sale && f.doc_type === 'invoice' && f.category === 'goods' ? stockLinesOf(scan.extracted!) : []
+      const lines = stockOn ? stockLinesOf(scan.extracted!) : []
       return lines.length ? { doc: { id: r.id, doc_no: f.doc_no || null, partner_name: f.partner_name || null, doc_date: f.doc_date }, lines } : undefined
     },
     onSuccess: (st) => {
@@ -457,6 +465,13 @@ function ScanReview({ client, scan, onClose, onDone, onReread }: { client: Clien
           <div className="text-[15px]">
             Totali <span className="text-[22px] font-semibold tracking-[-0.015em] tabular-nums">{formatEUR(f.doc_type === 'credit_note' ? -total : total)}</span>
             {off && <span className="ml-2 text-sm text-warn-700">në faturë: {formatEUR(x.total)}</span>}
+            {canStock && (
+              <label className="mt-1 flex min-h-[44px] items-center gap-2 text-[14px] font-medium" title="Pas konfirmimit hapet hyrja në depo: çdo rresht lidhet me një artikull ekzistues ose krijon një të ri; shërbimet mbeten jashtë">
+                <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={stockOn} onChange={(e) => setToStock(e.target.checked)} />
+                <PackagePlus className="h-4 w-4 text-brand-600" /> Regjistro edhe hyrjen në depo
+                <span className="text-muted">({goodsLines} {goodsLines === 1 ? 'artikull' : 'artikuj'})</span>
+              </label>
+            )}
           </div>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={onClose}>

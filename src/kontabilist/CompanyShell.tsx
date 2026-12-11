@@ -11,6 +11,7 @@ export function CompanyShell({
   linked,
   active,
   toolbar,
+  period,
   children,
 }: {
   me: AccMe
@@ -18,10 +19,12 @@ export function CompanyShell({
   linked: boolean
   active: string
   toolbar?: ReactNode
+  /** The company's active period, shown in the page header. */
+  period?: string
   children: ReactNode
 }) {
   return (
-    <Frame me={me} client={client} linked={linked} active={active} toolbar={toolbar} title={client ? undefined : '…'}>
+    <Frame me={me} client={client} linked={linked} active={active} toolbar={toolbar} period={period} title={client ? undefined : '…'}>
       {children}
     </Frame>
   )

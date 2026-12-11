@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { FileSpreadsheet, Paperclip, Plus } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Paperclip, Plus } from 'lucide-react'
 import { Badge, Button } from '@/components/ui'
+import { cn } from '@/lib/cn'
 import { kosovoDateISO } from '@/lib/clock'
 import { formatEUR } from '@/lib/money'
 import { formatDay } from '@/features/accounting/api'
-import { categoryLabel, docNet, docVat, DOC_TYPE_LABELS, fetchDocs, PAY_STATUS_LABELS, type AnyDocKind, type Client, type Doc, type InvoiceInput } from './api'
-import { DataTable, Segments, ToolButton, type Column } from './DataTable'
-import { DocDetailDialog, statusTone } from './DocDetail'
+import { categoryLabel, docNet, docVat, DOC_TYPE_LABELS, fetchDocDetail, fetchDocs, type AnyDocKind, type Client, type Doc, type InvoiceInput } from './api'
+import { DataTable, Segments, type Column } from './DataTable'
+import { DocDetailDialog, docToInput } from './DocDetail'
+import { DocLinesStockDialog } from './InvoiceStockDialog'
 import { ImportDialog } from './ImportDialog'
 import { InvoiceEditor, newInvoice } from './InvoiceEditor'
 import { useHotkey } from './shortcuts'
 import { useCan } from './perms'
+import { PAY_TONE_CLASS, payState } from './today'
 
 const TITLES: Record<AnyDocKind, { partner: string; empty: string; add: string }> = {
   sale: { partner: 'Blerësi', empty: 'Asnjë faturë shitjeje në këtë periudhë. Krijoje me “Faturë shitjeje” (N) ose importo nga Excel.', add: 'Faturë shitjeje' },
@@ -29,7 +32,13 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
   const [category, setCategory] = useState<string>('')
   const [edit, setEdit] = useState<InvoiceInput | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  // a purchase just saved with "Regjistro edhe hyrjen në depo": its stock entry, then the invoice
+  const [stockId, setStockId] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  // opened from "Puna e sotme" to fill a missing NUI / number: back there after saving
+  const [fix, setFix] = useState<{ focus: 'nui' | 'no'; back: boolean } | null>(null)
+  const navigate = useNavigate()
+  const qc = useQueryClient()
   const docs = useQuery({ queryKey: ['client', clientId, 'docs', kind, from, to], queryFn: () => fetchDocs(clientId, kind, from, to) })
   const t = TITLES[kind]
   const all = docs.data ?? []
@@ -62,6 +71,7 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
     onChanged()
   }
   const today = kosovoDateISO()
+  const noVatSales = kind !== 'purchase' && !client.vat_registered
   const can = useCan()
   const canNew = kind === 'purchase' ? can('purchases.edit') : can('sales.issue')
   const start = () => {
@@ -73,11 +83,21 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
   const [params, setParams] = useSearchParams()
   useEffect(() => {
     const doc = params.get('doc')
-    if (params.get('new') !== '1' && !doc) return
-    if (doc) setOpenId(doc)
-    else setEdit(newInvoice(kind, today))
-    params.delete('new')
-    params.delete('doc')
+    const st = params.get('status')
+    if (st === 'open' || st === 'overdue' || st === 'paid') setStatus(st)
+    const fixParam = params.get('fix')
+    if (params.get('new') !== '1' && !doc && !st) return
+    if (doc && (fixParam === 'nui' || fixParam === 'no')) {
+      const back = params.get('back') === '1'
+      void fetchDocDetail(doc)
+        .then((x) => {
+          setFix({ focus: fixParam, back })
+          setEdit(docToInput(x, client.vat_registered))
+        })
+        .catch(() => setOpenId(doc))
+    } else if (doc) setOpenId(doc)
+    else if (params.get('new') === '1') setEdit(newInvoice(kind, today))
+    for (const k of ['new', 'doc', 'status', 'fix', 'back']) params.delete(k)
     setParams(params, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params])
@@ -119,26 +139,45 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
     { id: 'nui', label: 'NUI', width: 104, text: (d) => d.partner_nui ?? '', render: (d) => <span className="tabular-nums">{d.partner_nui || '—'}</span> },
     { id: 'desc', label: 'Përshkrimi', hidden: true, width: 200, text: (d) => d.description ?? '', render: (d) => <span className="text-muted">{d.description || '—'}</span> },
     { id: 'cat', label: 'Kategoria', width: 130, text: (d) => categoryLabel(kind, d.category), render: (d) => categoryLabel(kind, d.category) },
-    { id: 'net', label: 'Baza', width: 110, money: docNet, render: (d) => formatEUR(docNet(d)) },
-    { id: 'vat', label: 'TVSH', width: 100, money: docVat, render: (d) => (docVat(d) ? formatEUR(docVat(d)) : '—') },
+    // a company outside VAT: its sales have no base / VAT columns (nothing to split)
+    ...(noVatSales
+      ? []
+      : ([
+          { id: 'net', label: 'Baza', width: 110, money: docNet, render: (d) => formatEUR(docNet(d)) },
+          { id: 'vat', label: 'TVSH', width: 100, money: docVat, render: (d) => (docVat(d) ? formatEUR(docVat(d)) : '—') },
+        ] as Column<Doc>[])),
     { id: 'total', label: 'Totali', width: 116, money: (d) => d.total, render: (d) => <span className="font-semibold">{formatEUR(d.total)}</span> },
     ...(kind !== 'proforma'
       ? ([
-          { id: 'open', label: 'Mbetet', width: 110, money: (d) => d.open, render: (d) => (Math.abs(d.open) >= 0.005 ? formatEUR(d.open) : '—') },
-          { id: 'due', label: 'Afati', width: 96, hidden: true, sort: (d) => d.due_date ?? '', text: (d) => (d.due_date ? formatDay(d.due_date) : ''), render: (d) => (d.due_date ? <span className="tabular-nums">{formatDay(d.due_date)}</span> : '—') },
+          {
+            id: 'open',
+            label: 'Mbetet',
+            width: 110,
+            money: (d) => d.open,
+            render: (d) => {
+              const st = payState(d, today)
+              return st.tone === 'paid' ? <span className="text-muted">—</span> : <span className={cn(st.tone === 'late' && 'font-semibold text-warn-700')}>{formatEUR(d.open)}</span>
+            },
+          },
+          { id: 'due', label: 'Afati', width: 96, sort: (d) => d.due_date ?? '', text: (d) => (d.due_date ? formatDay(d.due_date) : ''), render: (d) => (d.due_date ? <span className="tabular-nums">{formatDay(d.due_date)}</span> : '—') },
           {
             id: 'status',
             label: 'Statusi',
-            width: 150,
+            width: 230,
             sort: (d) => (d.overdue_days ?? 0) * 1000 + (d.pay_status === 'unpaid' ? 2 : d.pay_status === 'partial' ? 1 : 0),
-            text: (d) => (d.pay_status ? PAY_STATUS_LABELS[d.pay_status] : ''),
-            render: (d) =>
-              d.pay_status ? (
-                <span className="flex items-center gap-1.5">
-                  <Badge tone={statusTone(d.pay_status)}>{PAY_STATUS_LABELS[d.pay_status]}</Badge>
-                  {d.overdue_days ? <span className="text-[12px] text-warn-700">{d.overdue_days} ditë</span> : null}
+            text: (d) => {
+              const st = payState(d, today)
+              return [st.label, st.late].filter(Boolean).join(' · ')
+            },
+            render: (d) => {
+              const st = payState(d, today)
+              return (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className={cn('truncate rounded-full px-2 py-0.5 text-[12px] font-semibold', PAY_TONE_CLASS[st.tone === 'late' ? 'neutral' : st.tone])}>{st.label}</span>
+                  {st.late && <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold', PAY_TONE_CLASS.late)}>{st.late}</span>}
                 </span>
-              ) : null,
+              )
+            },
           },
         ] as Column<Doc>[])
       : ([{ id: 'conv', label: 'Statusi', width: 110, text: (d) => (d.converted_to ? 'Faturuar' : 'E hapur'), render: (d) => (d.converted_to ? <Badge tone="success">Faturuar</Badge> : <Badge>E hapur</Badge>) }] as Column<Doc>[])),
@@ -184,13 +223,9 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
             )}
           </>
         }
+        excel={{ onImport: kind !== 'proforma' && canNew ? () => setImportOpen(true) : undefined, allRows: all }}
         actions={
           <>
-            {kind !== 'proforma' && canNew && (
-              <ToolButton onClick={() => setImportOpen(true)}>
-                <FileSpreadsheet className="h-3.5 w-3.5" /> Nga Excel
-              </ToolButton>
-            )}
             {canNew && (
               <Button size="sm" onClick={start} title="Dokument i ri (N)">
                 <Plus className="h-4 w-4" /> {t.add}
@@ -204,13 +239,34 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
         clientId={clientId}
         companyVat={client.vat_registered}
         value={edit}
-        onClose={() => setEdit(null)}
-        onSaved={(id) => {
+        focus={fix?.focus}
+        onClose={() => {
+          setEdit(null)
+          if (fix?.back) navigate(-1)
+          setFix(null)
+        }}
+        onSaved={(id, _no, opts) => {
           setEdit(null)
           changed()
-          setOpenId(id)
+          void qc.invalidateQueries({ queryKey: ['acc-today'] })
+          if (fix?.back) navigate(-1)
+          else if (opts?.stock) setStockId(id)
+          else setOpenId(id)
+          setFix(null)
         }}
       />
+      {stockId && (
+        <DocLinesStockDialog
+          open
+          client={client}
+          docId={stockId}
+          onClose={() => {
+            setOpenId(stockId)
+            setStockId(null)
+            changed()
+          }}
+        />
+      )}
       <DocDetailDialog
         docId={openId}
         client={client}

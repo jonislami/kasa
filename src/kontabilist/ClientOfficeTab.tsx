@@ -5,6 +5,7 @@ import { Button, Card, Dialog, Input, Select } from '@/components/ui'
 import { formatKosovoDateTime } from '@/lib/clock'
 import type { AccMe, Client } from './api'
 import { RequestsPanel, TasksPanel } from './WorkPage'
+import { ContractBilling } from './ContractBilling'
 import { deleteNote, fetchNotes, NOTE_KINDS, saveNote, type NoteKind } from './work'
 import { createPortalUser, fetchOfficeMessages, fetchPortalUsers, sendOfficeMessage, setPortalPassword, setPortalUserActive, type PortalUser } from './portal/api'
 import { MessageThread } from './portal/MessageThread'
@@ -15,6 +16,7 @@ import { SqDateFormat } from '@/lib/sqDate'
 export function ClientOfficeTab({ client, me }: { client: Client; me: AccMe }) {
   return (
     <div className="flex flex-col gap-4 md:gap-5">
+      {!client.is_office && <ContractBilling client={client} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <TasksPanel clientId={client.id} />
         <RequestsPanel clientId={client.id} clientEmail={client.email} clientPhone={client.phone} />

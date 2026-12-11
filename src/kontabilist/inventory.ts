@@ -131,12 +131,14 @@ export interface DocLineMatch {
   vat_code: VatCode
   posted: boolean
   item_id: string | null
+  /** ATK category of the line (0068); services stay out of the stock */
+  category_code?: string | null
 }
 export async function fetchDocLines(docId: string): Promise<{ doc: { id: string; kind: 'sale' | 'purchase'; doc_type: string; doc_no: string | null; doc_date: string; partner_name: string | null }; lines: DocLineMatch[] }> {
   const r = await rpc<{ doc: never; lines: Record<string, unknown>[] }>('acc_stock_doc_lines', { p_doc: docId })
   return { doc: r.doc, lines: (r.lines ?? []).map((l) => ({ ...(l as unknown as DocLineMatch), quantity: n(l.quantity), unit_price: n(l.unit_price), net: n(l.net) })) }
 }
-export const postDoc = (p: { doc_id: string; warehouse_id?: string | null; lines: { line_id: string; item_id?: string | null; new_item?: { name: string; sku?: string; unit?: string }; qty?: number }[] }) =>
+export const postDoc = (p: { doc_id: string; warehouse_id?: string | null; lines: { line_id: string; item_id?: string | null; new_item?: { name: string; sku?: string; barcode?: string; unit?: string; sale_price?: number }; qty?: number }[] }) =>
   rpc<number>('acc_stock_post_doc', { p })
 export const unpostDoc = (docId: string) => rpc<number>('acc_stock_unpost_doc', { p_doc: docId })
 
