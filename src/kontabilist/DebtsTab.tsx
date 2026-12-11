@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, HandCoins } from 'lucide-react'
 import { Card, EmptyState, Input, Tabs } from '@/components/ui'
@@ -49,7 +50,8 @@ export function DebtsTab({ client, onChanged }: { client: Client; onChanged: () 
 }
 
 function AgingView({ client, onChanged, switcher }: { client: Client; onChanged: () => void; switcher: React.ReactNode }) {
-  const [side, setSide] = useState<'receivable' | 'payable'>('receivable')
+  const [params] = useSearchParams()
+  const [side, setSide] = useState<'receivable' | 'payable'>(params.get('side') === 'payable' ? 'payable' : 'receivable')
   const [asOf, setAsOf] = useState(kosovoDateISO())
   const [openRow, setOpenRow] = useState<string | null>(null)
   const [docId, setDocId] = useState<string | null>(null)

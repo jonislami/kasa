@@ -13,8 +13,7 @@ import { ClientDialog, EMPTY_CLIENT } from './ClientDialog'
 import { DataTable, Segments, type Column } from './DataTable'
 import { Frame } from './Frame'
 import { PasswordDialog } from './PasswordDialog'
-import { fetchCalendar, FILING_LABELS } from './vat'
-import { fetchRequests, fetchTasks } from './work'
+import { TodayWork } from './TodayWork'
 
 export { PasswordDialog }
 
@@ -118,7 +117,7 @@ export function ClientsPage({ me }: { me: AccMe }) {
   )
 
   return (
-    <TopShell me={me} onPassword={() => setPasswordOpen(true)} title="Kompanitë" toolbar={toolbar}>
+    <TopShell me={me} onPassword={() => setPasswordOpen(true)} title="Puna e sotme dhe kompanitë" toolbar={toolbar}>
       <div className="flex flex-col gap-3 md:gap-4">
         {clients.error instanceof AccountingNotMigrated ? (
           <Card>
@@ -128,6 +127,8 @@ export function ClientsPage({ me }: { me: AccMe }) {
           <OfflineEmpty />
         ) : (
           <>
+            <TodayWork admin={admin} />
+            <h2 className="mt-3 text-[18px] font-semibold tracking-[-0.01em] text-ink">Kompanitë</h2>
             <div className="flex flex-wrap gap-x-6 gap-y-1 border border-line bg-white px-3 py-2 text-[13px]">
               <Fact label="Kompani aktive" value={String(active.length)} />
               <Fact label={`TVSH ${monthName(month)} për t'u bërë`} value={String(stats.todo)} tone={stats.todo && late ? 'warn' : undefined} sub={ended ? `afati ${formatDay(vatDueDate(month))}` : 'muaji vazhdon'} />
@@ -135,11 +136,6 @@ export function ClientsPage({ me }: { me: AccMe }) {
               <Fact label="Shitjet e klientëve" value={formatEUR(active.reduce((s, c) => s + c.sales, 0))} />
             </div>
 
-            <div className="grid items-start gap-3 md:gap-4 lg:grid-cols-3">
-              <DeadlinesPanel onOpen={(clientId, tab) => navigate(`/klient/${clientId}/${tab}`)} />
-              <TasksPanel admin={admin} onOpen={(clientId) => navigate(clientId ? `/klient/${clientId}/zyra` : '/puna')} />
-              <RequestsPanel onOpen={(clientId) => navigate(`/klient/${clientId}/zyra`)} />
-            </div>
 
             <DataTable
               id="office-clients"
@@ -233,113 +229,10 @@ export const PanelRow = ({ onClick, children }: { onClick?: () => void; children
   </li>
 )
 
-const plusDays = (iso: string, n: number) => {
-  const x = new Date(iso + 'T12:00:00')
-  x.setDate(x.getDate() + n)
-  return x.toISOString().slice(0, 10)
-}
-
 export function DueText({ today, due }: { today: string; due: string }) {
   const left = Math.round((Date.parse(due + 'T12:00:00') - Date.parse(today + 'T12:00:00')) / 86_400_000)
   return (
     <span className={cn('shrink-0 text-[12px] tabular-nums', left < 0 ? 'font-semibold text-warn-700' : left <= 3 ? 'text-amber-700' : 'text-muted')}>{left < 0 ? `${-left} ditë vonë` : left === 0 ? 'sot' : formatDay(due)}</span>
-  )
-}
-
-const Muted = ({ children }: { children: ReactNode }) => <p className="px-3 py-3 text-[13px] text-muted">{children}</p>
-
-/** Deadlines of all companies the user sees: late ones and the next 30 days that are not filed yet. */
-function DeadlinesPanel({ onOpen }: { onOpen: (clientId: string, tab: string) => void }) {
-  const today = kosovoDateISO()
-  const cal = useQuery({ queryKey: ['calendar', 'all', today], queryFn: () => fetchCalendar(plusDays(today, -60), plusDays(today, 30)) })
-  const open = (cal.data ?? []).filter((d) => d.status === 'open' || d.status === 'draft')
-  const late = open.filter((d) => d.due < today).length
-  const [all, setAll] = useState(false)
-  return (
-    <Panel title="Afatet tatimore" meta={cal.data ? `${open.length} të hapura${late ? ` · ${late} vonë` : ''}` : undefined} more={open.length > 7 ? { label: all ? 'Më pak' : `Të gjitha (${open.length})`, onClick: () => setAll(!all) } : undefined}>
-      {!cal.data ? (
-        <Muted>Duke ngarkuar…</Muted>
-      ) : !open.length ? (
-        <Muted>Asnjë afat i hapur në 30 ditët e ardhshme.</Muted>
-      ) : (
-        <ul className="max-h-[260px] overflow-y-auto">
-          {(all ? open : open.slice(0, 7)).map((d) => (
-            <PanelRow key={d.client_id + d.kind + d.period} onClick={() => onOpen(d.client_id, d.kind === 'vat' ? 'tvsh' : d.kind === 'payroll' ? 'pagat' : 'tatimet')}>
-              <span className="min-w-0 flex-1 truncate">
-                <span className="font-medium">{d.client}</span>{' '}
-                <span className="text-muted">
-                  · {FILING_LABELS[d.kind]} {d.kind === 'income_annual' ? d.period.slice(0, 4) : monthName(d.period)}
-                </span>
-              </span>
-              <DueText today={today} due={d.due} />
-            </PanelRow>
-          ))}
-        </ul>
-      )}
-    </Panel>
-  )
-}
-
-function TasksPanel({ admin, onOpen }: { admin: boolean; onOpen: (clientId: string | null) => void }) {
-  const today = kosovoDateISO()
-  const tasks = useQuery({ queryKey: ['acc-tasks', admin ? 'all' : 'mine', null, false], queryFn: () => fetchTasks(admin ? 'all' : 'mine'), retry: false })
-  const list = [...(tasks.data ?? [])].sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
-  return (
-    <Panel title={admin ? 'Detyrat e ekipit' : 'Detyrat e mia'} meta={tasks.data ? `${list.length} të hapura` : undefined} more={{ label: 'Hap punën dhe detyrat', onClick: () => onOpen(null) }}>
-      {tasks.isLoading ? (
-        <Muted>Duke ngarkuar…</Muted>
-      ) : tasks.error ? (
-        <Muted>Detyrat nuk u ngarkuan.</Muted>
-      ) : !list.length ? (
-        <Muted>Asnjë detyrë e hapur.</Muted>
-      ) : (
-        <ul className="max-h-[260px] overflow-y-auto">
-          {list.slice(0, 7).map((t) => (
-            <PanelRow key={t.id} onClick={() => onOpen(t.client_id)}>
-              {t.priority === 'high' && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn-700" title="Prioritet i lartë" />}
-              <span className="min-w-0 flex-1 truncate">
-                <span className="font-medium">{t.title}</span>
-                <span className="text-muted">
-                  {[t.client_name, admin ? t.assigned_name : null]
-                    .filter(Boolean)
-                    .map((x) => ` · ${x}`)
-                    .join('')}
-                </span>
-              </span>
-              {t.due_date ? <DueText today={today} due={t.due_date} /> : <span className="text-[12px] text-muted">pa afat</span>}
-            </PanelRow>
-          ))}
-        </ul>
-      )}
-    </Panel>
-  )
-}
-
-function RequestsPanel({ onOpen }: { onOpen: (clientId: string) => void }) {
-  const today = kosovoDateISO()
-  const req = useQuery({ queryKey: ['acc-requests', 'requested', null], queryFn: () => fetchRequests('requested'), retry: false })
-  const list = [...(req.data ?? [])].sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
-  return (
-    <Panel title="Dokumentet e kërkuara nga klientët" meta={req.data ? `${list.length} në pritje` : undefined}>
-      {req.isLoading ? (
-        <Muted>Duke ngarkuar…</Muted>
-      ) : req.error ? (
-        <Muted>Kërkesat nuk u ngarkuan.</Muted>
-      ) : !list.length ? (
-        <Muted>Asnjë dokument në pritje.</Muted>
-      ) : (
-        <ul className="max-h-[260px] overflow-y-auto">
-          {list.slice(0, 7).map((r) => (
-            <PanelRow key={r.id} onClick={() => onOpen(r.client_id)}>
-              <span className="min-w-0 flex-1 truncate">
-                <span className="font-medium">{r.client_name}</span> <span className="text-muted">· {r.title}</span>
-              </span>
-              {r.due_date ? <DueText today={today} due={r.due_date} /> : null}
-            </PanelRow>
-          ))}
-        </ul>
-      )}
-    </Panel>
   )
 }
 

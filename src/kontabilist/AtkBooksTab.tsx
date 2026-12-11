@@ -34,10 +34,11 @@ function periodOf(kind: PeriodKind, anchor: string, from: string, to: string): {
  * Libri i shitjes dhe i blerjes: only the download. The ATK file itself (public/atk) is filled with the documents
  * of the chosen tax period – "me TVSH" when the business is registered for VAT, otherwise "jo TVSH".
  */
-export function AtkBooksTab({ client }: { client: Client }) {
+export function AtkBooksTab({ client, period: shared }: { client: Client; period?: { kind: 'month' | 'quarter' | 'year'; start: string } }) {
   const today = kosovoDateISO()
-  const [pk, setPk] = useState<PeriodKind>('month')
-  const [anchor, setAnchor] = useState(() => addMonths(monthStart(), -1))
+  // starts on the company's active period (the same one as the invoices)
+  const [pk, setPk] = useState<PeriodKind>(() => shared?.kind ?? 'month')
+  const [anchor, setAnchor] = useState(() => shared?.start ?? addMonths(monthStart(), -1))
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`)
   const [to, setTo] = useState(today)
   const [showAll, setShowAll] = useState(false)

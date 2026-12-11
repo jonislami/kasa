@@ -7,14 +7,14 @@ import { Button, Card, Dialog, EmptyState, Input } from '@/components/ui'
 import { formatKosovoDateTime, kosovoDateISO } from '@/lib/clock'
 import { formatEUR } from '@/lib/money'
 import { VAT_LABELS } from '@/lib/vat'
-import { AccountingNotMigrated, fetchPurchases, fetchStockList, formatDay, PAYMENT_LABELS, periodOf, periodRange, setActiveBusiness, shiftPeriod, type Period } from '@/features/accounting/api'
+import { AccountingNotMigrated, fetchPurchases, fetchStockList, formatDay, PAYMENT_LABELS, periodLabel, periodOf, periodRange, setActiveBusiness, shiftPeriod, type Period } from '@/features/accounting/api'
 import { BooksScopeProvider, CashTab, OverviewTab, PeriodPicker, ProfitTab, VatTab, type BooksScope } from '@/features/accounting/AccountingPage'
 import { PurchasesTab, SalesTab, StockTab } from '@/features/accounting/BooksTabs'
 import { profitSheet, purchasesSheet, salesDailySheet, stockSheet, vatSheet, type Cell, type Sheet } from '@/features/accounting/export'
 import { downloadCellSheets } from './reportApi'
 import { cancelLink, categoryLabel, deleteClient, docNet, fetchClientBooks, fetchDocs, PAY_STATUS_LABELS, requestLink, saveClient, setClientPeriod, type AccMe, type Client, type Doc, type DocKind } from './api'
 import { BankTab } from './BankTab'
-import { DashboardTab } from './DashboardTab'
+import { DashboardTab, YearByMonth } from './DashboardTab'
 import { AssetsTab, CloseTab, CoaTab, JournalTab, LedgerTab, TrialBalanceTab } from './BooksTabs'
 import { StatementsTab } from './FinancialStatements'
 import { DebtsTab } from './DebtsTab'
@@ -229,7 +229,7 @@ export function ClientPage({ me }: { me: AccMe }) {
   }
 
   return (
-    <CompanyShell me={me} client={client ?? null} linked={linked} active={tab.key} toolbar={toolbar}>
+    <CompanyShell me={me} client={client ?? null} linked={linked} active={tab.key} toolbar={toolbar} period={periodLabel(period)}>
       {exportError && <p className="mb-3 rounded-ctl bg-warn-100 px-4 py-2.5 text-sm text-warn-700">{exportError}</p>}
 
       {!s || !client ? (
@@ -238,15 +238,25 @@ export function ClientPage({ me }: { me: AccMe }) {
         <BooksScopeProvider value={scope}>
           <div className="flex flex-col gap-4 md:gap-5">
             {tab.key === 'paneli' && <DashboardTab client={client} onGo={(t) => go(t)} />}
-            {tab.key === 'pasqyra' && <OverviewTab s={s} period={period} />}
+            {tab.key === 'pasqyra' && (
+              <>
+                <OverviewTab s={s} period={period} />
+                <YearByMonth client={client} />
+              </>
+            )}
             {tab.key === 'banka' && <BankTab client={client} from={range.from} to={range.to} onChanged={refresh} />}
             {tab.key === 'shitjet' && (
               <>
                 <Facts
                   items={[
-                    ['Shitjet me TVSH', formatEUR(s.sales.gross), `${s.sales.docs} dokumente`],
-                    ['Baza', formatEUR(s.sales.net)],
-                    ['TVSH e llogaritur', formatEUR(s.sales.vat)],
+                    // a company outside VAT has no base / VAT to show: only the total of its sales
+                    ...(client.vat_registered
+                      ? ([
+                          ['Shitjet me TVSH', formatEUR(s.sales.gross), `${s.sales.docs} dokumente`],
+                          ['Baza', formatEUR(s.sales.net)],
+                          ['TVSH e llogaritur', formatEUR(s.sales.vat)],
+                        ] as [string, string, string?][])
+                      : ([['Shitjet gjithsej', formatEUR(s.sales.gross), `${s.sales.docs} dokumente`]] as [string, string, string?][])),
                     books.data?.kasa ? ['Nga arka KontoSef', formatEUR(books.data.kasa.sales.gross), `${books.data.kasa.sales.docs} kuponë`] : ['Pa arkëtuar sot (të gjitha periudhat)', formatEUR(books.data?.receivable ?? 0), undefined, (books.data?.receivable ?? 0) > 0],
                   ]}
                 />
@@ -283,7 +293,7 @@ export function ClientPage({ me }: { me: AccMe }) {
             {tab.key === 'partneret' && <PartnersTab clientId={client.id} clientName={client.name} from={range.from} to={range.to} />}
             {tab.key === 'borxhet' && <DebtsTab client={client} onChanged={refresh} />}
             {tab.key === 'tvsh' && <VatFormTab client={client} />}
-            {tab.key === 'kontrolli' && <ComplianceTab client={client} onGo={(t) => go(t)} />}
+            {tab.key === 'kontrolli' && <ComplianceTab client={client} onGo={(t) => go(t)} initialMonth={range.from.slice(0, 7) + '-01'} />}
             {tab.key === 'tvsh_permbledhje' && <VatTab s={s} period={period} />}
             {tab.key === 'konto' && <CoaTab client={client} />}
             {tab.key === 'ditari' && <JournalTab client={client} from={range.from} to={range.to} />}
@@ -292,14 +302,14 @@ export function ClientPage({ me }: { me: AccMe }) {
             {tab.key === 'pasqyrat' && <StatementsTab client={client} from={range.from} to={range.to} />}
             {tab.key === 'asetet' && <AssetsTab client={client} />}
             {tab.key === 'mbyllja' && <CloseTab client={client} />}
-            {tab.key === 'inventari' && <InventoryTab client={client} kasaLinked={client.link_status === 'approved'} />}
+            {tab.key === 'inventari' && <InventoryTab client={client} kasaLinked={client.link_status === 'approved'} range={range} />}
             {tab.key === 'automjetet' && <VehiclesTab client={client} canDelete={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'dokumentet' && <CompanyDocsTab client={client} canDelete={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'arkiva' && <ArchivePanel clientId={client.id} clientName={client.name} canBackup={me.accountant?.role !== 'assistant'} />}
             {tab.key === 'zyra' && <ClientOfficeTab client={client} me={me} />}
             {tab.key === 'skanimi' && <ScanTab client={client} />}
             {tab.key === 'pagat' && <PayrollTab client={client} />}
-            {tab.key === 'librat_atk' && <AtkBooksTab client={client} />}
+            {tab.key === 'librat_atk' && <AtkBooksTab client={client} period={period} />}
             {tab.key === 'wr' && <WrTab client={client} />}
             {tab.key === 'punonjesit' && <HrTab client={client} view="employees" role={me.accountant?.role ?? 'admin'} />}
             {tab.key === 'vijueshmeria' && <HrTab client={client} view="attendance" />}

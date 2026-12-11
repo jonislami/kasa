@@ -93,8 +93,11 @@ export function InvoiceEditor({
   value,
   onClose,
   onSaved,
+  focus,
 }: {
   clientId: string
+  /** Opened from "Puna e sotme" to fill what is missing: the supplier's NUI or the invoice number. */
+  focus?: 'nui' | 'no' | null
   /** The company is registered for VAT: its sales invoices are VAT invoices; otherwise "Faturë shitjeje pa TVSH". */
   companyVat?: boolean
   value: InvoiceInput | null
@@ -167,6 +170,7 @@ export function InvoiceEditor({
     onSuccess: (r) => {
       if (f.partner_id) rememberCategory(clientId, kind, f.partner_id, f.category)
       void qc.invalidateQueries({ queryKey: ['client', clientId] })
+      void qc.invalidateQueries({ queryKey: ['acc-today'] })
       onSaved(r.id, r.doc_no)
     },
     onError: (e) => {
@@ -219,6 +223,11 @@ export function InvoiceEditor({
         }
       >
         <div className="flex flex-col gap-4">
+          {focus && (
+            <p className="rounded-ctl bg-amber-100 px-3 py-2 text-[14px] text-amber-700">
+              {focus === 'nui' ? 'Faturës i mungon NUI i furnitorit (9 shifra). Plotësoje dhe ruaj – kontrolli përditësohet vetë.' : 'Faturës i mungon numri i faturës së furnitorit. Plotësoje dhe ruaj – kontrolli përditësohet vetë.'}
+            </p>
+          )}
           {/* --- header --- */}
           <div className="grid gap-3 md:grid-cols-4">
             {kind !== 'proforma' && !f.id && (
@@ -246,7 +255,7 @@ export function InvoiceEditor({
                 ))}
               </div>
             </div>
-            <Input label={purchase ? 'Nr. i faturës (furnitorit)' : 'Numri'} value={f.doc_no ?? ''} placeholder={purchase ? '' : 'automatik'} onChange={(e) => setF({ ...f, doc_no: e.target.value })} />
+            <Input label={purchase ? 'Nr. i faturës (furnitorit)' : 'Numri'} value={f.doc_no ?? ''} autoFocus={focus === 'no'} placeholder={purchase ? '' : 'automatik'} onChange={(e) => setF({ ...f, doc_no: e.target.value })} />
           </div>
 
           {!purchase && !noVat && (
@@ -311,18 +320,32 @@ export function InvoiceEditor({
                   label="NUI"
                   inputMode="numeric"
                   maxLength={9}
+                  autoFocus={focus === 'nui'}
                   value={f.partner_nui ?? ''}
                   onChange={(e) => setF({ ...f, partner_nui: e.target.value.replace(/\D/g, '') })}
                   error={f.partner_nui && f.partner_nui.length !== 9 ? `${f.partner_nui.length} nga 9 shifra – ATK e kërkon të plotë` : null}
                 />
               </>
             ) : (
-              <Select
-                label="Kategoria"
-                value={f.category}
-                onChange={(e) => setF({ ...f, category: e.target.value as DocCategory })}
-                options={(purchase ? PURCHASE_CATEGORIES : SALE_CATEGORIES).map((c) => ({ value: c.value, label: c.label }))}
-              />
+              <>
+                {(purchase || focus === 'nui') && !partnerOptions.find((p) => p.id === f.partner_id)?.nui && (
+                  <Input
+                    label="NUI (partneri nuk e ka)"
+                    inputMode="numeric"
+                    maxLength={9}
+                    autoFocus={focus === 'nui'}
+                    value={f.partner_nui ?? ''}
+                    onChange={(e) => setF({ ...f, partner_nui: e.target.value.replace(/\D/g, '') })}
+                    error={f.partner_nui && f.partner_nui.length !== 9 ? `${f.partner_nui.length} nga 9 shifra – ATK e kërkon të plotë` : null}
+                  />
+                )}
+                <Select
+                  label="Kategoria"
+                  value={f.category}
+                  onChange={(e) => setF({ ...f, category: e.target.value as DocCategory })}
+                  options={(purchase ? PURCHASE_CATEGORIES : SALE_CATEGORIES).map((c) => ({ value: c.value, label: c.label }))}
+                />
+              </>
             )}
             {!f.partner_id && (
               <div className="md:col-span-2">
