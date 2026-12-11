@@ -100,6 +100,10 @@ ATK kërkon që SEF të instalohet në pajisje, ta mbajë çelësin privat të s
   vetëm admini i zyrës):** zyra i faturon kompanisë klient – tarifa mujore, shërbimet në tarifë/veçmas, punët shtesë të miratuara, faturimi
   i ardhshëm, fatura e fundit, borxhi; "Lësho faturën" = `acc_office_billing_issue(muaji, [klienti])` (i njëjti faturim si për të gjitha):
   tarifa + puna si rreshta të veçantë; muaji (indeksi unik klient+periudhë) dhe puna (`invoice_id`) faturohen vetëm një herë. Përdor RPC-të e 0062.
+- **Kontabilisti – blerja + hyrja në depo në një hap (0068):** "Regjistro edhe hyrjen në depo" te redaktori i blerjes (me artikuj)
+  dhe te konfirmimi i skanimit (aktive vetë për mallra) → pas ruajtjes hapet `InvoiceStockDialog`: çdo rresht lidhet me artikull ekzistues
+  ose krijon të ri, "Cakto çmimin" për artikujt e rinj pa çmim shitjeje. Shërbimet (`isServiceLine`: kategoria ATK, njësia e kohës, fjalët)
+  mbeten jashtë; rreshti hyn një herë (`acc_stock_post_doc` kyç faturën + indeksi unik `doc_line_id`; skanimi/arka një herë për faturë).
 - **Kontabiliteti i zyrës (0062) u hoq nga programi** me kërkesë të përdoruesit (faqja `/kontabiliteti` ridrejtohet te `/`;
   pa kontrata, punë të kryera, faturim të klientëve, shpenzime, libra të zyrës). Tabelat/funksionet e 0062 mbeten në databazë.
 - **Kontabilisti – puna e përditshme (0063, `daily.ts`):** fatura e blerjes (edhe e skanuar) → stok: te kompania e lidhur

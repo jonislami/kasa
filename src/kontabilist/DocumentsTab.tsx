@@ -10,6 +10,7 @@ import { formatDay } from '@/features/accounting/api'
 import { categoryLabel, docNet, docVat, DOC_TYPE_LABELS, fetchDocDetail, fetchDocs, type AnyDocKind, type Client, type Doc, type InvoiceInput } from './api'
 import { DataTable, Segments, type Column } from './DataTable'
 import { DocDetailDialog, docToInput } from './DocDetail'
+import { DocLinesStockDialog } from './InvoiceStockDialog'
 import { ImportDialog } from './ImportDialog'
 import { InvoiceEditor, newInvoice } from './InvoiceEditor'
 import { useHotkey } from './shortcuts'
@@ -31,6 +32,8 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
   const [category, setCategory] = useState<string>('')
   const [edit, setEdit] = useState<InvoiceInput | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  // a purchase just saved with "Regjistro edhe hyrjen në depo": its stock entry, then the invoice
+  const [stockId, setStockId] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   // opened from "Puna e sotme" to fill a missing NUI / number: back there after saving
   const [fix, setFix] = useState<{ focus: 'nui' | 'no'; back: boolean } | null>(null)
@@ -242,15 +245,28 @@ export function DocumentsTab({ client, kind, from, to, onChanged }: { client: Cl
           if (fix?.back) navigate(-1)
           setFix(null)
         }}
-        onSaved={(id) => {
+        onSaved={(id, _no, opts) => {
           setEdit(null)
           changed()
           void qc.invalidateQueries({ queryKey: ['acc-today'] })
           if (fix?.back) navigate(-1)
+          else if (opts?.stock) setStockId(id)
           else setOpenId(id)
           setFix(null)
         }}
       />
+      {stockId && (
+        <DocLinesStockDialog
+          open
+          client={client}
+          docId={stockId}
+          onClose={() => {
+            setOpenId(stockId)
+            setStockId(null)
+            changed()
+          }}
+        />
+      )}
       <DocDetailDialog
         docId={openId}
         client={client}
