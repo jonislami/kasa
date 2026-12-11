@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, PackagePlus, Store, Tag, Warehouse } from 'lucide-react'
 import { Badge, Button, DecimalInput, Dialog, Input, Select } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { formatEUR } from '@/lib/money'
+import { formatEUR, formatPrice } from '@/lib/money'
 import { VAT_RATES, type VatCode } from '@/lib/vat'
 import { unitLabel } from '@/lib/units'
 import { formatDay } from '@/features/accounting/api'
@@ -53,6 +53,28 @@ export function isServiceLine(l: { description: string; unit?: string | null; ca
   return SERVICE_WORDS.test(l.description)
 }
 
+// units of a pack, box or carton: such a line can go into stock by the piece
+const PACK_UNITS = /^(pako|pk|paketë|pakete|paket|kuti|xbx|karton|set|box|pack|pck)$/i
+
+/** Pieces in one pack, read from the line's name: "1/24" or "12/1" → 24 / 12, "6x1.5L" → 6, "24 copë" → 24. 0 = not known. */
+export function piecesPerPack(l: { description: string; unit?: string | null }): number {
+  if (!l.unit || !PACK_UNITS.test(l.unit.trim())) return 0
+  const ok = (n: number) => (n >= 2 && n <= 500 ? n : 0)
+  const d = l.description
+  // "1/2 L" is half a litre, not a pack
+  const frac = d.match(/(?:^|\s)(\d{1,3})\s*\/\s*(\d{1,3})(?![\d.,])(?!\s*(?:l|lt|ltr|kg|g|gr|ml|cl)\b)/i)
+  if (frac) {
+    const a = Number(frac[1])
+    const b = Number(frac[2])
+    if (a === 1) return ok(b)
+    if (b === 1) return ok(a)
+  }
+  const times = d.match(/(?:^|\s)(\d{1,3})\s*[x×]\s*\d/i) ?? d.match(/[x×]\s*(\d{1,3})(?![\d.,])/i)
+  if (times) return ok(Number(times[1]))
+  const pcs = d.match(/(\d{1,3})\s*(?:copë|cope|copa|cp|pcs|kom)\b/i)
+  return pcs ? ok(Number(pcs[1])) : 0
+}
+
 interface Row {
   pick: string // product / item id | 'new' | 'skip' | 'done' (in the stock already)
   service: boolean
@@ -60,10 +82,15 @@ interface Row {
   pricing: boolean
   name: string
   barcode: string
-  qty: number
-  cost: number // Kasa: with VAT; inventory: without VAT
-  sale: number
+  qty: number // as on the invoice (packs, when bought by the pack)
+  cost: number // per invoice unit – Kasa: with VAT; inventory: without VAT
+  sale: number // per stock unit (a piece, when the pack is split)
+  /** pieces in one pack: > 1 = the line goes into stock by the piece (qty × pack, cost ÷ pack) */
+  pack: number
 }
+
+/** What goes into stock for a row: quantity and cost per stock unit. */
+const stockOf = (r: Row) => (r.pack > 1 ? { qty: r.qty * r.pack, cost: r4(r.cost / r.pack) } : { qty: r.qty, cost: r4(r.cost) })
 
 const r2 = (v: number) => Math.round(v * 100) / 100
 const r4 = (v: number) => Math.round(v * 10000) / 10000
@@ -79,7 +106,10 @@ export function InvoiceStockDialog({
   client,
   doc,
   lines,
+  unitCostOk = true,
 }: {
+  /** the server takes a cost per piece for invoice lines (0069); without it a pack cannot be split there */
+  unitCostOk?: boolean
   open: boolean
   onClose: () => void
   client: Client
@@ -116,13 +146,16 @@ export function InvoiceStockDialog({
           const m = known ?? matchProduct(l.description, list as { id: string; name: string; barcode?: string | null; sku?: string | null }[])
           const gross = r4(l.unit_cost * (1 + VAT_RATES[l.vat_code]))
           const service = isServiceLine(l)
+          const pack = service ? 0 : piecesPerPack(l)
+          const clean = l.description.replace(/\b\d{8,14}\b/, '').trim() || l.description
           return [
             l.key,
             {
               pick: target === 'inventory' && l.posted ? 'done' : service || !(l.quantity > 0) ? 'skip' : m?.id ?? 'new',
               service,
               pricing: false,
-              name: l.description.replace(/\b\d{8,14}\b/, '').trim() || l.description,
+              name: pack > 1 ? clean.replace(/(?:^|\s)\d{1,3}\s*\/\s*\d{1,3}(?![\d.,])/, ' ').replace(/\s+/g, ' ').trim() || clean : clean,
+              pack,
               barcode: barcodeIn(l.description) ?? '',
               qty: l.quantity,
               cost: target === 'kasa' ? gross : r4(l.unit_cost),
@@ -141,6 +174,10 @@ export function InvoiceStockDialog({
   const noPrice = target === 'inventory' ? chosen.filter((l) => rows[l.key].pick === 'new' && !(rows[l.key].sale > 0)) : []
   const missingSale = target === 'kasa' ? chosen.filter((l) => rows[l.key].pick === 'new' && !(rows[l.key].sale > 0)) : []
   const badQty = chosen.filter((l) => !(rows[l.key].qty > 0))
+  // invoice lines split by the piece need 0069 on the server (cost per piece)
+  const byLines = target === 'inventory' && lines.every((l) => l.line_id)
+  const needs0069 = byLines && !unitCostOk ? chosen.filter((l) => rows[l.key].pack > 1) : []
+  const unitOf = (l: StockLine, r: Row) => (r.pack > 1 ? 'copë' : l.unit)
 
   const options = useMemo(() => {
     const base = [
@@ -158,23 +195,26 @@ export function InvoiceStockDialog({
       if (target === 'kasa') {
         const payload: KasaEntryLine[] = chosen.map((l) => {
           const r = rows[l.key]
+          const s = stockOf(r)
           return r.pick === 'new'
-            ? { new_product: { name: r.name, barcode: r.barcode || null, unit: l.unit, sale_price: r2(r.sale), vat_code: l.vat_code }, quantity: r.qty, unit_cost: r4(r.cost) }
-            : { product_id: r.pick, quantity: r.qty, unit_cost: r4(r.cost) }
+            ? { new_product: { name: r.name, barcode: r.barcode || null, unit: unitOf(l, r), sale_price: r2(r.sale), vat_code: l.vat_code }, quantity: s.qty, unit_cost: s.cost }
+            : { product_id: r.pick, quantity: s.qty, unit_cost: s.cost }
         })
         const res = await kasaStockEntry(doc.id, payload)
         return `U fut në stokun e arkës si hyrja #${res.entry_no}: ${res.items} artikuj${res.new_products ? `, nga të cilët ${res.new_products} të rinj në katalog` : ''}. Arka e merr ndryshimin në sinkronizimin e radhës.`
       }
       // own inventory: invoice lines keep their link (line → move); lines read by the scan go in by the invoice
-      if (lines.every((l) => l.line_id)) {
+      if (byLines) {
         const nOk = await postDoc({
           doc_id: doc.id,
           warehouse_id: wh || null,
           lines: chosen.map((l) => {
             const r = rows[l.key]
+            const s = stockOf(r)
+            const cost = r.pack > 1 ? { unit_cost: s.cost } : {}
             return r.pick === 'new'
-              ? { line_id: l.line_id!, new_item: { name: r.name, sku: r.barcode || undefined, barcode: r.barcode || undefined, unit: l.unit ?? undefined, ...(r.sale > 0 ? { sale_price: r2(r.sale) } : {}) }, qty: r.qty }
-              : { line_id: l.line_id!, item_id: r.pick, qty: r.qty }
+              ? { line_id: l.line_id!, new_item: { name: r.name, sku: r.barcode || undefined, barcode: r.barcode || undefined, unit: unitOf(l, r) ?? undefined, ...(r.sale > 0 ? { sale_price: r2(r.sale) } : {}) }, qty: s.qty, ...cost }
+              : { line_id: l.line_id!, item_id: r.pick, qty: s.qty, ...cost }
           }),
         })
         return `U futën në inventar ${nOk} rreshta${noPrice.length ? ` (${noPrice.length} artikuj të rinj pa çmim shitjeje – caktoje te Artikujt)` : ''}.`
@@ -183,9 +223,11 @@ export function InvoiceStockDialog({
         doc.id,
         chosen.map((l) => {
           const r = rows[l.key]
+          const s = stockOf(r)
+          const unit = unitOf(l, r)
           return r.pick === 'new'
-            ? { new_item: { name: r.name, barcode: r.barcode || null, unit: l.unit ? unitLabel(l.unit) : 'copë', vat_code: l.vat_code, sale_price: r.sale > 0 ? r2(r.sale) : null }, qty: r.qty, unit_cost: r4(r.cost), description: l.description }
-            : { item_id: r.pick, qty: r.qty, unit_cost: r4(r.cost), description: l.description }
+            ? { new_item: { name: r.name, barcode: r.barcode || null, unit: unit ? unitLabel(unit) : 'copë', vat_code: l.vat_code, sale_price: r.sale > 0 ? r2(r.sale) : null }, qty: s.qty, unit_cost: s.cost, description: l.description }
+            : { item_id: r.pick, qty: s.qty, unit_cost: s.cost, description: l.description }
         }),
         wh || null,
       )
@@ -218,7 +260,7 @@ export function InvoiceStockDialog({
               {done || inKasa ? 'Mbyll' : 'Më vonë'}
             </Button>
             {!done && !inKasa && (
-              <Button loading={post.isPending} disabled={!chosen.length || missingSale.length > 0 || badQty.length > 0 || loading} onClick={() => post.mutate()}>
+              <Button loading={post.isPending} disabled={!chosen.length || missingSale.length > 0 || badQty.length > 0 || needs0069.length > 0 || loading} onClick={() => post.mutate()}>
                 <PackagePlus className="h-4 w-4" /> Konfirmo dhe fute në stok
               </Button>
             )}
@@ -292,21 +334,37 @@ export function InvoiceStockDialog({
                       {qtyFmt(l.quantity)} {l.unit ? unitLabel(l.unit) : ''} · {formatEUR(l.unit_cost)}/njësi pa TVSH · TVSH {l.vat_code}
                     </div>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_120px_140px]">
-                    <Select aria-label="Artikulli" value={r.pick} onChange={(e) => set(l.key, { pick: e.target.value })} options={options} />
-                    {!skip && <DecimalInput aria-label="Sasia" placeholder="Sasia" decimals={0} value={r.qty} onValue={(v) => set(l.key, { qty: v })} />}
+                  <div className="grid items-end gap-2 sm:grid-cols-[1fr_100px_110px_130px]">
+                    <Select label="Artikulli" value={r.pick} onChange={(e) => set(l.key, { pick: e.target.value })} options={options} />
+                    {!skip && <DecimalInput label={`Sasia (${l.unit ? unitLabel(l.unit) : 'njësi'})`} decimals={0} value={r.qty} onValue={(v) => set(l.key, { qty: v })} />}
                     {!skip && (
-                      <DecimalInput aria-label={target === 'kasa' ? 'Kosto me TVSH' : 'Kosto pa TVSH'} placeholder="Kosto" decimals={2} value={r.cost} onValue={(v) => set(l.key, { cost: v })} />
+                      <DecimalInput
+                        label="Copë në pako"
+                        placeholder="—"
+                        decimals={0}
+                        value={r.pack || 0}
+                        onValue={(v) => set(l.key, { pack: v > 1 ? v : 0 })}
+                        title="Sa copë ka një pako/kuti: stoku hyn me copë (sasia × copët, kosto ÷ copët). Lëre bosh që të hyjë si në faturë."
+                      />
+                    )}
+                    {!skip && (
+                      <DecimalInput label={target === 'kasa' ? 'Kosto me TVSH' : 'Kosto pa TVSH'} decimals={2} value={r.cost} onValue={(v) => set(l.key, { cost: v })} />
                     )}
                   </div>
+                  {!skip && r.pack > 1 && (
+                    <div className="rounded-ctl bg-brand-100 px-3 py-2 text-[13px] text-brand-600">
+                      Hyn në stok me copë: {qtyFmt(r.qty)} × {r.pack} = <b>{qtyFmt(stockOf(r).qty)} copë</b> · {formatPrice(stockOf(r).cost)}/copë {target === 'kasa' ? 'me TVSH' : 'pa TVSH'}
+                      {r.pick === 'new' && ' · artikulli i ri krijohet me njësinë copë'}
+                    </div>
+                  )}
                   {r.pick === 'new' && (
                     <div className="grid gap-2 sm:grid-cols-[1fr_180px_140px]">
                       <Input label="Emri në katalog" value={r.name} onChange={(e) => set(l.key, { name: e.target.value })} />
                       <Input label="Barkodi / kodi" value={r.barcode} onChange={(e) => set(l.key, { barcode: e.target.value.trim() })} />
                       {target === 'kasa' ? (
-                        <DecimalInput label="Çmimi i shitjes (me TVSH)" decimals={2} value={r.sale} onValue={(v) => set(l.key, { sale: v })} error={!(r.sale > 0) ? 'Shkruaj çmimin' : undefined} />
+                        <DecimalInput label={r.pack > 1 ? 'Çmimi i shitjes për copë' : 'Çmimi i shitjes (me TVSH)'} decimals={2} value={r.sale} onValue={(v) => set(l.key, { sale: v })} error={!(r.sale > 0) ? 'Shkruaj çmimin' : undefined} />
                       ) : r.pricing || r.sale > 0 ? (
-                        <DecimalInput label="Çmimi i shitjes (me TVSH)" decimals={2} value={r.sale} onValue={(v) => set(l.key, { sale: v })} />
+                        <DecimalInput label={r.pack > 1 ? 'Çmimi i shitjes për copë' : 'Çmimi i shitjes (me TVSH)'} decimals={2} value={r.sale} onValue={(v) => set(l.key, { sale: v })} />
                       ) : (
                         <div className="flex flex-col justify-end gap-1">
                           <span className="text-xs text-amber-700">Pa çmim shitjeje</span>
@@ -318,6 +376,7 @@ export function InvoiceStockDialog({
                     </div>
                   )}
                   {!skip && <div className="text-right text-xs text-muted">{target === 'kasa' ? 'kosto me TVSH' : 'kosto pa TVSH'} · gjithsej {formatEUR(r2(r.qty * r.cost))}</div>}
+                  {needs0069.includes(l) && <p className="text-xs text-warn-700">Për ta futur me copë duhet migrimi 0069 në databazë. Hiqe "Copë në pako" që ta futësh si pako.</p>}
                 </div>
               )
             })
@@ -366,5 +425,5 @@ export function DocLinesStockDialog({ open, onClose, client, docId }: { open: bo
         <p className={q.error ? 'text-sm text-warn-700' : 'py-6 text-center text-muted'}>{q.error ? (q.error as Error).message : 'Duke ngarkuar…'}</p>
       </Dialog>
     )
-  return <InvoiceStockDialog open={open} onClose={onClose} client={client} doc={q.data.doc} lines={lines} />
+  return <InvoiceStockDialog open={open} onClose={onClose} client={client} doc={q.data.doc} lines={lines} unitCostOk={Boolean(q.data.doc.unit_cost_ok)} />
 }
